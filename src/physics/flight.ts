@@ -7,10 +7,13 @@
  *     [ Ma_wv         I + Ma_ww ] [ dw/dt ] = [ M_aero - w x (I w)      ]
  * The 6x6 generalized mass (rigid body + added air mass) is constant in body axes, so it is
  * inverted once per flight. Integrated with classic RK4 at a fixed step (default 1 ms).
+ * The air can move (wind.ts): the aerodynamics see the velocity relative to the local air, and
+ * body rates relative to the rotation of the air the shape feels.
  */
 import { Environment } from './atmosphere';
 import { evaluateAero } from './aero/forces';
 import { PlaneModel } from './plane';
+import { makeWindField, newAirSample } from './wind';
 import { invert } from '../math/linalg';
 import {
   Quat, Vec3, deg, mat3MulVec, mat3TransposeMulVec, quatFromAxisAngle, quatMul, quatNormalize, quatToMat3, rad,
@@ -49,6 +52,8 @@ export interface Sample {
   alphaDeg: number;
   betaDeg: number;
   airspeed: number;
+  /** Air velocity at the CG (wind + gust), world frame (m/s). */
+  air: Vec3;
 }
 
 export interface FlightResult {
@@ -83,13 +88,38 @@ export function simulate(plane: PlaneModel, launch: Launch, env: Environment, op
   }
   const Minv = invert(M6, 6);
 
-  const derivs = (y: Float64Array, d: Float64Array) => {
+  const field = makeWindField(env, plane.aero.lattice.refChord);
+  const airAt = newAirSample();
+  const P = plane.gustRotation;
+  const Gb = new Float64Array(9);
+
+  const derivs = (t: number, y: Float64Array, d: Float64Array) => {
     const q: Quat = [y[6], y[7], y[8], y[9]];
     const R = quatToMat3(q);
     const w: Vec3 = [y[10], y[11], y[12]];
-    const vb = mat3TransposeMulVec(R, [y[3], y[4], y[5]]);
-    const wb = mat3TransposeMulVec(R, env.wind);
-    const aero = evaluateAero(plane.aero, [vb[0] - wb[0], vb[1] - wb[1], vb[2] - wb[2]], w, env.air);
+    field.at(y, t, airAt);
+    const va = airAt.v;
+    const vb = mat3TransposeMulVec(R, [y[3] - va[0], y[4] - va[1], y[5] - va[2]]);
+    let wr = w;
+    if (!field.uniform) {
+      // Air-velocity gradient in body axes, Gb = R^T G R, then the air rotation the shape feels.
+      const G = airAt.grad;
+      for (let i = 0; i < 3; i++) {
+        for (let j = 0; j < 3; j++) {
+          let sum = 0;
+          for (let k = 0; k < 3; k++) for (let l = 0; l < 3; l++) sum += R[k * 3 + i] * G[k * 3 + l] * R[l * 3 + j];
+          Gb[i * 3 + j] = sum;
+        }
+      }
+      const om = [0, 0, 0];
+      for (let a = 0; a < 3; a++) {
+        let sum = 0;
+        for (let q9 = 0; q9 < 9; q9++) sum += P[a * 9 + q9] * Gb[q9];
+        om[a] = sum;
+      }
+      wr = [w[0] - om[0], w[1] - om[1], w[2] - om[2]];
+    }
+    const aero = evaluateAero(plane.aero, vb, wr, env.air);
     const gb = mat3TransposeMulVec(R, [0, -env.g * m, 0]);
     const Iw = mat3MulVec(I, w);
     const rhs = [
@@ -121,14 +151,14 @@ export function simulate(plane: PlaneModel, launch: Launch, env: Environment, op
 
   const k1 = new Float64Array(STATE), k2 = new Float64Array(STATE), k3 = new Float64Array(STATE), k4 = new Float64Array(STATE);
   const tmp = new Float64Array(STATE);
-  const step = (h: number) => {
-    derivs(y, k1);
+  const step = (t0: number, h: number) => {
+    derivs(t0, y, k1);
     for (let i = 0; i < STATE; i++) tmp[i] = y[i] + 0.5 * h * k1[i];
-    derivs(tmp, k2);
+    derivs(t0 + 0.5 * h, tmp, k2);
     for (let i = 0; i < STATE; i++) tmp[i] = y[i] + 0.5 * h * k2[i];
-    derivs(tmp, k3);
+    derivs(t0 + 0.5 * h, tmp, k3);
     for (let i = 0; i < STATE; i++) tmp[i] = y[i] + h * k3[i];
-    derivs(tmp, k4);
+    derivs(t0 + h, tmp, k4);
     const next = new Float64Array(STATE);
     for (let i = 0; i < STATE; i++) next[i] = y[i] + (h / 6) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
     const qn = quatNormalize([next[6], next[7], next[8], next[9]]);
@@ -149,7 +179,9 @@ export function simulate(plane: PlaneModel, launch: Launch, env: Environment, op
   const record = () => {
     const q: Quat = [y[6], y[7], y[8], y[9]];
     const R = quatToMat3(q);
-    const vb = mat3TransposeMulVec(R, [y[3] - env.wind[0], y[4] - env.wind[1], y[5] - env.wind[2]]);
+    field.at(y, t, airAt);
+    const va = airAt.v;
+    const vb = mat3TransposeMulVec(R, [y[3] - va[0], y[4] - va[1], y[5] - va[2]]);
     const V = Math.hypot(vb[0], vb[1], vb[2]);
     samples.push({
       t,
@@ -160,6 +192,7 @@ export function simulate(plane: PlaneModel, launch: Launch, env: Environment, op
       alphaDeg: deg(Math.atan2(-vb[1], vb[0])),
       betaDeg: V > 0 ? deg(Math.asin(vb[2] / V)) : 0,
       airspeed: V,
+      air: [va[0], va[1], va[2]],
     });
   };
 
@@ -169,12 +202,14 @@ export function simulate(plane: PlaneModel, launch: Launch, env: Environment, op
       record();
       nextSample += o.sampleInterval;
     }
-    step(o.dt);
+    step(t, o.dt);
     t += o.dt;
     maxHeight = Math.max(maxHeight, y[1]);
     const R = quatToMat3([y[6], y[7], y[8], y[9]]);
     if (t > 0.2 && R[4] < 0) wentInverted = true; // body up-axis pointing down
-    const vb = mat3TransposeMulVec(R, [y[3] - env.wind[0], y[4] - env.wind[1], y[5] - env.wind[2]]);
+    field.at(y, t, airAt);
+    const va = airAt.v;
+    const vb = mat3TransposeMulVec(R, [y[3] - va[0], y[4] - va[1], y[5] - va[2]]);
     maxAlpha = Math.max(maxAlpha, Math.abs(deg(Math.atan2(-vb[1], vb[0]))));
     if (lowestPoint(y) <= 0) {
       landed = true;

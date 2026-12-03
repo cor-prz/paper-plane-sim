@@ -16,6 +16,7 @@
           <nav class="tabs" role="tablist" aria-label="Mode">
             <button role="tab" id="tab-fold" data-tab="fold" aria-controls="fold-panel"><b>1</b> Fold</button>
             <button role="tab" id="tab-fly" data-tab="fly" aria-controls="fly-panel"><b>2</b> Fly</button>
+            <button role="tab" id="tab-compare" data-tab="compare" aria-controls="compare-panel"><b>3</b> Compare</button>
           </nav>
         </header>
 
@@ -93,16 +94,90 @@
         <section class="group" data-group="air">
           <h2>Air</h2>
           <div class="sliders"></div>
+          <button id="new-gusts" class="small" hidden title="Throw again through a different random gust pattern">New gust pattern</button>
         </section>
         <footer>
           <button id="replay" class="primary" title="Enter">Replay throw</button>
           <button id="reset">Reset all</button>
         </footer>
         </div>
+
+        <div id="compare-panel" class="tabpanel" role="tabpanel" aria-labelledby="tab-compare" hidden>
+          <section class="group">
+            <h2>Planes</h2>
+            <ul id="cmp-planes" class="plane-list"></ul>
+            <div class="row">
+              <button id="cmp-save-dart" title="Keep a copy of the dart as it is set now">Save the dart</button>
+              <button id="cmp-save-mine" title="Keep a copy of your design as it is folded now">Save my design</button>
+            </div>
+            <p id="cmp-save-note" class="note"></p>
+          </section>
+          <section class="group">
+            <h2>Test</h2>
+            <div class="choices" role="radiogroup" aria-label="Test">
+              <label><input type="radio" name="cmp-scenario" value="situations" /><span><b>Everyday situations</b>Indoors, in a breeze, on a windy day, in the mountains.</span></label>
+              <label><input type="radio" name="cmp-scenario" value="sweep" /><span><b>Vary one thing</b>How the throw, the wind or the altitude changes the result.</span></label>
+              <label><input type="radio" name="cmp-scenario" value="gusty" /><span><b>Gusty air</b>Many throws through random gusts: how consistent is it?</span></label>
+              <label><input type="radio" name="cmp-scenario" value="map" /><span><b>Best throw</b>Every throw speed and direction, for one plane.</span></label>
+            </div>
+            <div class="ctl" data-for="sweep">
+              <div class="ctl-head"><label for="cmp-sweep">Vary</label></div>
+              <select id="cmp-sweep"></select>
+            </div>
+            <div data-for="gusty">
+              <div class="ctl">
+                <div class="ctl-head"><label for="cmp-gust" title="Standard deviation of the horizontal gusts">Gust strength</label><output id="cmp-gust-out"></output></div>
+                <input type="range" id="cmp-gust" min="0.1" max="1.5" step="0.05" />
+              </div>
+              <div class="ctl">
+                <div class="ctl-head"><span class="lbl">Throws per plane</span></div>
+                <div class="seg wide" id="cmp-count" role="group" aria-label="Throws per plane">
+                  <button data-v="10">10</button><button data-v="25">25</button><button data-v="50">50</button>
+                </div>
+              </div>
+            </div>
+            <div class="ctl" data-for="map">
+              <div class="ctl-head"><label for="cmp-map-plane">Plane</label></div>
+              <select id="cmp-map-plane"></select>
+            </div>
+            <div class="ctl">
+              <div class="ctl-head"><span class="lbl">Measure</span></div>
+              <div class="seg wide" id="cmp-metric" role="group" aria-label="Measure">
+                <button data-v="distance">Distance</button><button data-v="time">Flight time</button>
+              </div>
+            </div>
+          </section>
+          <section class="group">
+            <h2>Your throw</h2>
+            <p class="note"><span id="cmp-throw"></span> <a href="#" id="cmp-edit-throw">Change it in the Fly tab</a></p>
+          </section>
+        </div>
       </aside>
 
       <main id="stage">
         <canvas id="view"></canvas>
+
+        <div id="compare-stage" hidden>
+          <div class="cmp-scroll">
+            <header class="cmp-head">
+              <div>
+                <h2 id="cmp-title"></h2>
+                <p id="cmp-caption"></p>
+              </div>
+              <p id="cmp-status" class="status" aria-live="polite"></p>
+            </header>
+            <figure class="card">
+              <div id="cmp-legend" class="legend-row"></div>
+              <div id="cmp-chart"></div>
+              <div id="cmp-table-view" class="table-wrap" hidden></div>
+              <footer><button id="cmp-toggle-table" class="small">Show as table</button></footer>
+            </figure>
+            <section class="card">
+              <h3>The planes</h3>
+              <div id="cmp-stats" class="table-wrap"></div>
+            </section>
+          </div>
+        </div>
 
         <div id="fold-stage" hidden>
           <div id="fold-svg"></div>

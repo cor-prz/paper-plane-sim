@@ -8,6 +8,7 @@ import { DEFAULT_LATTICE, LatticeOptions, buildLattice } from './aero/lattice';
 import { solveVlm } from './aero/vlm';
 import { addedMassPerRho } from './addedMass';
 import { MassProperties, computeMassProperties } from './mass';
+import { gustRotationMap } from './wind';
 import { sub } from '../math/vec';
 
 export interface PlaneModel {
@@ -18,6 +19,8 @@ export interface PlaneModel {
   addedMassPerRho: Float64Array;
   /** All facet vertices relative to the CG (flat xyz list), for ground contact. */
   hull: Float64Array;
+  /** 3x9 map from an air-velocity gradient (body axes) to the air rotation this shape feels. */
+  gustRotation: Float64Array;
 }
 
 export interface BuildOptions {
@@ -32,5 +35,10 @@ export function buildPlane(shape: FoldedShape, opts: BuildOptions = {}): PlaneMo
   const aero = makeAeroModel(lattice, vlm, { ...DEFAULT_AERO, ...opts.aero });
   const hull: number[] = [];
   for (const f of shape.facets) for (const v of f.vertices) hull.push(...sub(v, mass.cg));
-  return { shape, mass, aero, addedMassPerRho: addedMassPerRho(lattice), hull: Float64Array.from(hull) };
+  return {
+    shape, mass, aero,
+    addedMassPerRho: addedMassPerRho(lattice),
+    hull: Float64Array.from(hull),
+    gustRotation: gustRotationMap(lattice),
+  };
 }

@@ -4,27 +4,29 @@
  * the previous throw stays as a grey ghost and every stat shows its change.
  */
 import { PAPERS } from '../geometry/paper';
-import { makeDart, noseClip } from '../designs/dart';
 import { buildPlane, PlaneModel } from '../physics/plane';
 import { analyzeGlide, GlideAnalysis } from '../physics/analysis';
 import { FlightResult, simulate } from '../physics/flight';
-import { makeEnvironment } from '../physics/atmosphere';
 import { describeFlight } from '../physics/insights';
-import { FoldedShape } from '../geometry/shape';
+import { planeKey, planeShape } from '../designs/planeSpec';
+import { flightSetup } from '../sim/scenarios';
 import {
   AppState, DEFAULT_STATE, DesignSpec, PaperKey, SLIDERS,
-  decodeDesign, emptyDesign, encodeDesign, stateFromHash, stateToHash,
+  decodeDesign, emptyDesign, encodeDesign, flownPlane, stateFromHash, stateToHash,
 } from './state';
 import { CameraMode, Viewer, sampleAt } from './viewer';
-import { buildDesign, createFoldTab } from './foldTab';
+import { createFoldTab } from './foldTab';
+import { createCompareTab } from './compare';
+import { SimPool } from './simPool';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
 const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
 let state: AppState = stateFromHash(location.hash);
 let design: DesignSpec = decodeDesign(hashParams.get('d') ?? '') ?? emptyDesign();
-type Tab = 'fold' | 'fly';
-let tab: Tab = hashParams.get('tab') === 'fly' ? 'fly' : 'fold';
+type Tab = 'fold' | 'fly' | 'compare';
+const hashTab = hashParams.get('tab');
+let tab: Tab = hashTab === 'fly' || hashTab === 'compare' ? hashTab : 'fold';
 
 const viewer = new Viewer($('#view'));
 const foldTab = createFoldTab({
@@ -48,6 +50,9 @@ function writeHash() {
 
 // ------------------------------------------------------------------ tabs
 
+// The Compare tab and its workers start the first time it is opened.
+let compare: ReturnType<typeof createCompareTab> | undefined;
+
 function setTab(t: Tab) {
   tab = t;
   for (const b of document.querySelectorAll<HTMLButtonElement>('.tabs button')) {
@@ -57,11 +62,17 @@ function setTab(t: Tab) {
   }
   $('#fold-panel').hidden = t !== 'fold';
   $('#fly-panel').hidden = t !== 'fly';
+  $('#compare-panel').hidden = t !== 'compare';
   $('#fold-stage').hidden = t !== 'fold';
+  $('#compare-stage').hidden = t !== 'compare';
   $('#hud-top').hidden = t !== 'fly';
   $('#hud-bottom').hidden = t !== 'fly';
   viewer.setActive(t === 'fly');
   foldTab.setActive(t === 'fold');
+  if (t === 'compare') {
+    compare ??= createCompareTab({ pool: new SimPool(), fly: () => ({ state, design }), goFly: () => setTab('fly') });
+  }
+  compare?.setActive(t === 'compare');
   if (t === 'fly') run();
   writeHash();
 }
@@ -96,6 +107,8 @@ for (const def of SLIDERS) {
 
 function syncControls() {
   const custom = state.design === 'custom';
+  $('#new-gusts').hidden = state.gusts <= 0;
+  sliderEls.get('gustSize')!.input.closest('.ctl')!.toggleAttribute('hidden', state.gusts <= 0);
   document.querySelectorAll<HTMLButtonElement>('#fly-design button').forEach((b) => b.classList.toggle('on', b.dataset.v === state.design));
   $('#dart-ctls').hidden = custom;
   $('#custom-note').hidden = !custom;
@@ -117,11 +130,12 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('#fly-design button
 // "Reset all" resets the dart and the throw, not which design is being flown.
 $('#reset').addEventListener('click', () => { state = { ...DEFAULT_STATE, design: state.design }; syncControls(); scheduleRun(); });
 $('#replay').addEventListener('click', replay);
+$('#new-gusts').addEventListener('click', () => { state = { ...state, gustSeed: state.gustSeed + 1 }; scheduleRun(); });
 
 // ------------------------------------------------------------------ physics
 
 interface Run { flight: FlightResult; glide: GlideAnalysis; plane: PlaneModel }
-let planeKey = '';
+let builtKey = '';
 let runKey = '';
 let plane: PlaneModel | undefined;
 let current: Run | undefined;
@@ -133,53 +147,23 @@ function scheduleRun() {
   runTimer = window.setTimeout(run, 90);
 }
 
-/** The folded design from the Fold tab, with the paper clip under its nose if asked. */
-function customShape(d: DesignSpec, clip: boolean): FoldedShape {
-  const shape = buildDesign(d).shaped.shape;
-  if (!clip) return shape;
-  // Flight axes: x points to the nose. Clip it 3 cm behind the tip, on the lowest paper there.
-  const verts = shape.facets.flatMap((f) => f.vertices);
-  const noseX = Math.max(...verts.map((v) => v[0]));
-  const front = verts.filter((v) => v[0] > noseX - 0.05);
-  const minY = Math.min(...front.map((v) => v[1]));
-  const meanZ = front.reduce((sum, v) => sum + v[2], 0) / front.length;
-  return { ...shape, pointMasses: [{ label: 'paper clip', mass: 0.0005, position: [noseX - 0.03, minY + 0.004, meanZ] }] };
-}
-
 /** Fold, analyse and throw. Skips the work if nothing changed since the last run. */
 function run() {
   writeHash();
   try {
-    const custom = state.design === 'custom';
-    const key = custom
-      ? JSON.stringify(['custom', encodeDesign(design), state.noseClip])
-      : JSON.stringify([state.paper, state.dihedralDeg, state.elevatorDeg, state.elevatorChordMm, state.keelDepthMm, state.noseClip]);
+    const spec = flownPlane(state, design);
+    const key = planeKey(spec);
     const fullKey = JSON.stringify([key, state]);
     if (fullKey === runKey && current) return;
     runKey = fullKey;
-    const designChanged = key !== planeKey || !plane;
+    const designChanged = key !== builtKey || !plane;
     if (designChanged) {
-      const paper = PAPERS[state.paper];
-      plane = buildPlane(custom ? customShape(design, state.noseClip) : makeDart({
-        paper,
-        dihedralDeg: state.dihedralDeg,
-        elevatorDeg: state.elevatorDeg,
-        elevatorChord: state.elevatorChordMm / 1000,
-        keelDepth: state.keelDepthMm / 1000,
-        pointMasses: state.noseClip ? [noseClip(paper)] : [],
-      }));
-      planeKey = key;
+      plane = buildPlane(planeShape(spec));
+      builtKey = key;
     }
-    const env = makeEnvironment({
-      altitude: state.altitude,
-      temperatureC: state.temperatureC,
-      wind: [-state.headwind, 0, state.crosswind],
-    });
+    const { launch, env } = flightSetup(state);
     const glide = analyzeGlide(plane!, env);
-    const flight = simulate(plane!, {
-      speed: state.speed, angleDeg: state.angleDeg, height: state.height,
-      rollDeg: state.rollDeg, pitchOffsetDeg: state.pitchOffsetDeg,
-    }, env);
+    const flight = simulate(plane!, launch, env);
 
     if (designChanged) viewer.setPlane(plane!.shape.facets, plane!.mass.cg, glide.cgFromNose - glide.neutralPointFromNose, xray);
     previous = current;
@@ -312,9 +296,10 @@ function frame(now: number) {
     $('#clock').textContent = `${t.toFixed(2)} / ${duration().toFixed(2)} s`;
     playBtn.textContent = playing ? '⏸' : '▶';
     const { s, pos } = sampleAt(current.flight.samples, t);
+    const wind = Math.hypot(s.air[0], s.air[1], s.air[2]);
     $('#readout').textContent =
       `height ${pos.y.toFixed(2)} m · airspeed ${s.airspeed.toFixed(1)} m/s · angle of attack ${s.alphaDeg.toFixed(1)}° · ` +
-      `distance ${Math.hypot(pos.x, pos.z).toFixed(2)} m`;
+      `distance ${Math.hypot(pos.x, pos.z).toFixed(2)} m${wind > 0.05 ? ` · wind here ${wind.toFixed(1)} m/s` : ''}`;
   }
   requestAnimationFrame(frame);
 }

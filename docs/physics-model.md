@@ -115,7 +115,51 @@ and the static margin there does not describe how it behaves when thrown.
 
 - ISA pressure versus altitude, ideal-gas density, Sutherland viscosity. Humidity is ignored
   (< 1 % effect).
-- Wind is constant and uniform for now.
+
+## 7. Wind and gusts (`src/physics/wind.ts`)
+
+**Mean wind: Exact (standard model).** The wind is set at head height (2 m) and follows the log law
+of the surface layer, U(h) = U_ref ln(h/z0) / ln(2 m / z0), with roughness z0 = 3 cm (short grass).
+It is calm at the ground and stronger above head height. A plane gliding down into a headwind
+therefore loses airspeed as the wind weakens (wind gradient): 1.5 m/s of headwind costs the dart
+3 % more distance than the same wind at every height would.
+
+**Gusts: Validated statistics, unvalidated response.**
+
+- A frozen random velocity field carried along by the mean wind (Taylor's hypothesis): 64 Fourier
+  modes with random directions, each divergence-free (Kraichnan 1970). Wavenumbers are drawn from
+  the von Kármán energy spectrum E(k) ∝ (ak)⁴ / (1 + (ak)²)^(17/6), with a = 1.339 L. Gusts
+  therefore come in realistic sizes, including the Kolmogorov −5/3 range.
+- Near the ground vertical gusts are weaker than horizontal ones: σ_w = 0.5 σ_u, from the Dryden
+  low-altitude model (MIL-HDBK-1797) at about 2 m. Horizontal and vertical gusts share one length
+  scale here; in reality vertical gusts near the ground are also shorter.
+- Gusts shorter than 15 cm are left out. They hold 3 % of the gust energy for the default 5 m gust
+  size, and 10 % for the smallest setting (1 m).
+- **Short gusts are weakened by the Sears function** (Liepmann's approximation of its magnitude),
+  at reduced frequency k·c/2. The aerodynamic model is quasi-steady, but a wing barely feels a gust
+  shorter than a few chords. For a gust frozen in the air, the reduced frequency depends only on
+  wavelength and chord, not on flight speed. The phase lag is ignored.
+- **How the plane feels a gust.** The aerodynamics use the air velocity at the CG and an equivalent
+  rotation of the air. That rotation is the rigid rotation that best matches how the gust's normal
+  velocity varies over the plane's own vortex-lattice control points (area-weighted least squares).
+  For a flat wing this reproduces Etkin's gust rates: a spanwise gradient of vertical gust acts as
+  roll, a chordwise one as pitch. For a keel, a lateral gust varying along it acts as yaw. Directions
+  a shape cannot sense fall back to half the curl.
+- Not modelled: gust-induced added-mass forces (the Sears function already contains the
+  non-circulatory part for a thin wing), and the turbulence's own decay during a 2-second flight.
+- Tested: the gust strength is right for the horizontal components and half of it for the vertical,
+  averaged over 400 gust patterns. The integral length scale is within 2 % of the one asked for. The
+  analytic velocity gradient matches finite differences. A turning airflow is felt as exactly that
+  rotation. The same seed gives the same flight.
+
+## 8. Comparisons (`src/sim/`)
+
+- Comparisons use a 2 ms time step instead of 1 ms: distances agree within 0.2 % (tested), at half
+  the cost.
+- With gusts, every plane flies through the same gust patterns (common random numbers), so a
+  difference between planes is not luck of the draw.
+- "Flipped over" means the plane's up axis pointed below the horizon at some point after release:
+  a loop, a tumble or a roll past vertical.
 
 ## What the model currently predicts (to check against real throws)
 
@@ -127,7 +171,13 @@ and the static margin there does not describe how it behaves when thrown.
    dies out instead of growing. **Validate this first.**
 3. **Glide ratio about 4 at about 4.7 m/s** for the default dart. Adding a nose clip trades glide
    ratio for stability and speed.
-4. **A plain rectangular wing tumbles.** Fold the nose down twice, fold in half, open flat wings:
+4. **Gusts cost distance, and dihedral buys consistency.** Through light gusts (0.3 m/s) the
+   default dart's median distance drops about 12 %. Each disturbance pulls it off its best glide, and
+   its weak lateral stability lets it bank and turn. With 30° of dihedral the loss is about 6 %, and
+   the spread between short and long throws shrinks by a fifth. In a light crosswind with gusts most
+   throws of either dart end up flipped. That follows from prediction 2 and is the first thing to
+   check in step 5.
+5. **A plain rectangular wing tumbles.** Fold the nose down twice, fold in half, open flat wings:
    the CG still sits near 40 % of the chord, behind the quarter-chord. The plane is unstable in
    normal flight, balances only in deep stall (about 23°), and flips over when thrown. A swept
    leading edge or much more paper in the nose should fix it.

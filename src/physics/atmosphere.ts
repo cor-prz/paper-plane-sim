@@ -18,13 +18,38 @@ export interface Air {
   pressure: number;
 }
 
+/** How the wind slows toward the ground (log law of the surface layer). */
+export interface WindProfile {
+  /** Height at which `wind` is measured (m). */
+  refHeight: number;
+  /** Aerodynamic roughness length z0 (m): 0.0002 water, 0.03 short grass, 0.1 crops, 0.5+ suburbs. */
+  roughness: number;
+}
+
+/** Random gusts (see wind.ts). Plain data, so a flight can be repeated exactly from its seed. */
+export interface GustSpec {
+  /** Standard deviation of the horizontal gust speed (m/s). */
+  intensity: number;
+  /** Integral length scale: the typical size of a gust (m). */
+  lengthScale: number;
+  /** Which random gust pattern. */
+  seed: number;
+}
+
+/** Everything about the air a flight happens in. Plain data (safe to send to a worker). */
 export interface Environment {
   air: Air;
-  /** Wind velocity, world frame (m/s). */
+  /** Mean wind at the profile's reference height, world frame (m/s). */
   wind: Vec3;
+  /** Omitted: the wind is the same at every height. */
+  windProfile?: WindProfile;
+  gusts?: GustSpec;
   /** Gravitational acceleration (m/s^2). */
   g: number;
 }
+
+/** Wind is given at head height; short grass. */
+export const DEFAULT_WIND_PROFILE: WindProfile = { refHeight: 2, roughness: 0.03 };
 
 const T0 = 288.15;
 const P0 = 101325;
@@ -42,10 +67,20 @@ export function standardAir(altitude = 0, temperatureC?: number): Air {
   return { rho, nu: mu / rho, temperature, pressure };
 }
 
-export function makeEnvironment(opts: { altitude?: number; temperatureC?: number; wind?: Vec3 } = {}): Environment {
-  return {
+export function makeEnvironment(opts: {
+  altitude?: number;
+  temperatureC?: number;
+  wind?: Vec3;
+  /** null = the same wind at every height. */
+  windProfile?: WindProfile | null;
+  gusts?: GustSpec;
+} = {}): Environment {
+  const env: Environment = {
     air: standardAir(opts.altitude ?? 0, opts.temperatureC ?? 20),
     wind: opts.wind ?? [0, 0, 0],
     g: G0,
   };
+  if (opts.windProfile !== null) env.windProfile = opts.windProfile ?? DEFAULT_WIND_PROFILE;
+  if (opts.gusts && opts.gusts.intensity > 0) env.gusts = opts.gusts;
+  return env;
 }

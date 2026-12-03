@@ -1,6 +1,6 @@
 /**
  * npm run report
- * Folds the classic dart, analyses its glide and throws it in a few situations.
+ * Folds the classic dart, analyses its glide and throws it in everyday situations.
  */
 import { DEFAULT_DART, DartParams, makeDart, noseClip } from '../src/designs/dart';
 import { buildPlane } from '../src/physics/plane';
@@ -8,6 +8,9 @@ import { analyzeGlide, GlideAnalysis } from '../src/physics/analysis';
 import { Launch, simulate } from '../src/physics/flight';
 import { Environment, makeEnvironment } from '../src/physics/atmosphere';
 import { describeFlight } from '../src/physics/insights';
+import { PlaneSpec } from '../src/designs/planeSpec';
+import { FlightSummary, PlaneCache, executeTask } from '../src/sim/tasks';
+import { COMPARE_DT, SITUATIONS, SITUATION_GUST_THROWS, ThrowSettings, flightSetup, situationThrows, spread } from '../src/sim/scenarios';
 
 const env = makeEnvironment();
 const f = (x: number, d = 1) => (Number.isFinite(x) ? x.toFixed(d) : '—');
@@ -68,17 +71,27 @@ for (const [label, p] of variants) {
 }
 
 // ------------------------------------------------------------------ situations
-console.log('\nSituations (default dart, normal throw)');
-const situations: [string, Environment][] = [
-  ['sea level, 20 °C, still air', env],
-  ['hot day, 35 °C', makeEnvironment({ temperatureC: 35 })],
-  ['mountains, 2500 m, 5 °C', makeEnvironment({ altitude: 2500, temperatureC: 5 })],
-  ['1.5 m/s headwind', makeEnvironment({ wind: [-1.5, 0, 0] })],
-  ['1.5 m/s tailwind', makeEnvironment({ wind: [1.5, 0, 0] })],
-  ['1 m/s crosswind from the left', makeEnvironment({ wind: [0, 0, 1] })],
+// The Compare tab's everyday situations, with the same throws (gusty ones: median of several gust patterns).
+console.log(`\nEveryday situations, normal throw (gusty air: median of ${SITUATION_GUST_THROWS} throws, 8 in 10 between)`);
+const cache = new PlaneCache();
+const BASE: ThrowSettings = {
+  speed: 6, angleDeg: 5, height: 1.8, rollDeg: 0, pitchOffsetDeg: 0, headwind: 0, crosswind: 0,
+  altitude: 0, temperatureC: 20, gusts: 0, gustSize: 5, gustSeed: 1,
+};
+const contenders: [string, PlaneSpec][] = [
+  ['default dart', { kind: 'dart', dart: { paper: 'a4', dihedralDeg: 10, elevatorDeg: 5, elevatorChordMm: 15, keelDepthMm: 25 }, noseClip: false }],
+  ['30° dihedral', { kind: 'dart', dart: { paper: 'a4', dihedralDeg: 30, elevatorDeg: 5, elevatorChordMm: 15, keelDepthMm: 25 }, noseClip: false }],
 ];
-for (const [label, e] of situations) {
-  const r = simulate(plane, NORMAL, e);
-  console.log(`  ${pad(label, 32)} ${f(r.distance, 2).padStart(5)} m  ${f(r.time, 2)} s  drift ${f(r.drift, 2)} m  (air ${f(e.air.rho, 3)} kg/m³)`);
+console.log('  ' + pad('', 34) + contenders.map(([n]) => pad(n, 30)).join(''));
+for (const sit of SITUATIONS) {
+  const cells = contenders.map(([, spec]) => {
+    const runs = situationThrows(BASE, sit).map((t) => executeTask({ kind: 'throw', plane: spec, ...flightSetup(t), dt: COMPARE_DT }, cache) as FlightSummary);
+    const sp = spread(runs.map((r) => r.distance));
+    const flips = runs.filter((r) => r.flipped).length;
+    return sp.n > 1
+      ? `${f(sp.median, 2)} m (${f(sp.p10, 1)}–${f(sp.p90, 1)}), ${flips} flipped`
+      : `${f(sp.median, 2)} m${flips ? ', flipped' : ''}`;
+  });
+  console.log('  ' + pad(sit.label, 34) + cells.map((c) => pad(c, 30)).join(''));
 }
 console.log('');

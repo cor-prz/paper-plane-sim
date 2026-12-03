@@ -1,10 +1,12 @@
 /** Everything the user can change, with defaults, ranges, and URL-hash persistence. */
 import { PAPERS } from '../geometry/paper';
-import { FoldStep } from '../geometry/flat';
+import { DartSpec, DesignSpec, PaperKey, PlaneSpec, emptyDesign } from '../designs/planeSpec';
+import { ThrowSettings } from '../sim/scenarios';
 
-export type PaperKey = keyof typeof PAPERS;
+export type { DesignSpec, PaperKey };
+export { emptyDesign };
 
-export interface AppState {
+export interface AppState extends ThrowSettings {
   /** Fly the parametric classic dart, or the design from the Fold tab. */
   design: 'dart' | 'custom';
   // plane
@@ -14,17 +16,6 @@ export interface AppState {
   elevatorChordMm: number;
   keelDepthMm: number;
   noseClip: boolean;
-  // throw
-  speed: number;
-  angleDeg: number;
-  height: number;
-  rollDeg: number;
-  pitchOffsetDeg: number;
-  // air
-  headwind: number;
-  crosswind: number;
-  altitude: number;
-  temperatureC: number;
 }
 
 export const DEFAULT_STATE: AppState = {
@@ -44,12 +35,26 @@ export const DEFAULT_STATE: AppState = {
   crosswind: 0,
   altitude: 0,
   temperatureC: 20,
+  gusts: 0,
+  gustSize: 5,
+  gustSeed: 1,
 };
+
+export const dartOf = (s: AppState): DartSpec => ({
+  paper: s.paper, dihedralDeg: s.dihedralDeg, elevatorDeg: s.elevatorDeg, elevatorChordMm: s.elevatorChordMm, keelDepthMm: s.keelDepthMm,
+});
+
+/** The plane the Fly tab is throwing. */
+export function flownPlane(s: AppState, design: DesignSpec): PlaneSpec {
+  return s.design === 'custom'
+    ? { kind: 'custom', design, noseClip: s.noseClip }
+    : { kind: 'dart', dart: dartOf(s), noseClip: s.noseClip };
+}
 
 export type Group = 'plane' | 'throw' | 'air';
 
 export interface SliderDef {
-  key: Exclude<keyof AppState, 'paper' | 'noseClip' | 'design'>;
+  key: Exclude<keyof AppState, 'paper' | 'noseClip' | 'design' | 'gustSeed'>;
   group: Group;
   label: string;
   hint: string;
@@ -70,8 +75,10 @@ export const SLIDERS: SliderDef[] = [
   { key: 'pitchOffsetDeg', group: 'throw', label: 'Nose tilt', hint: 'Nose above (+) or below (−) the throw direction at release.', min: -10, max: 20, step: 1, unit: '°', digits: 0 },
   { key: 'rollDeg', group: 'throw', label: 'Bank at release', hint: 'Positive = right wing down.', min: -30, max: 30, step: 1, unit: '°', digits: 0 },
   { key: 'height', group: 'throw', label: 'Release height', hint: 'Height of the plane when it leaves your hand.', min: 0.5, max: 3, step: 0.05, unit: 'm', digits: 2 },
-  { key: 'headwind', group: 'air', label: 'Headwind', hint: 'Wind blowing toward you. Negative = tailwind.', min: -5, max: 5, step: 0.1, unit: 'm/s', digits: 1 },
-  { key: 'crosswind', group: 'air', label: 'Crosswind', hint: 'Wind from the left (+) or right (−).', min: -5, max: 5, step: 0.1, unit: 'm/s', digits: 1 },
+  { key: 'headwind', group: 'air', label: 'Headwind', hint: 'Wind blowing toward you, at head height (2 m); it is slower near the ground. Negative = tailwind.', min: -5, max: 5, step: 0.1, unit: 'm/s', digits: 1 },
+  { key: 'crosswind', group: 'air', label: 'Crosswind', hint: 'Wind from the left (+) or right (−), at head height.', min: -5, max: 5, step: 0.1, unit: 'm/s', digits: 1 },
+  { key: 'gusts', group: 'air', label: 'Gusts', hint: 'How much the wind varies (standard deviation). Outdoors it is often about a fifth of the wind speed; indoors, 0.', min: 0, max: 1.5, step: 0.05, unit: 'm/s', digits: 2 },
+  { key: 'gustSize', group: 'air', label: 'Gust size', hint: 'Typical size of a gust. A few metres near the ground.', min: 1, max: 20, step: 0.5, unit: 'm', digits: 1 },
   { key: 'altitude', group: 'air', label: 'Altitude', hint: 'Height above sea level: thinner air.', min: 0, max: 4000, step: 50, unit: 'm', digits: 0 },
   { key: 'temperatureC', group: 'air', label: 'Temperature', hint: 'Warmer air is thinner.', min: -10, max: 40, step: 1, unit: '°C', digits: 0 },
 ];
@@ -105,22 +112,6 @@ export function stateFromHash(hash: string): AppState {
 }
 
 // ------------------------------------------------------------------ folded designs
-
-/** A design from the Fold tab: everything needed to refold it exactly. */
-export interface DesignSpec {
-  paper: PaperKey;
-  steps: FoldStep[];
-  /** Fold angle (deg) per step index; 180 = flat. */
-  angles: Record<number, number>;
-  elevatorDeg: number;
-  elevatorChordMm: number;
-  turnAround: boolean;
-  upsideDown: boolean;
-}
-
-export const emptyDesign = (paper: PaperKey = 'a4'): DesignSpec => ({
-  paper, steps: [], angles: {}, elevatorDeg: 5, elevatorChordMm: 15, turnAround: false, upsideDown: false,
-});
 
 const round = (_k: string, v: unknown) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
 

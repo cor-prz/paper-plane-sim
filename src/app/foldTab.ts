@@ -1,9 +1,9 @@
 /** The Fold tab: flat folding with undo/redo, then 3D shaping with live flight numbers. */
 import * as THREE from 'three';
 import { PAPERS } from '../geometry/paper';
-import { FlatState, FoldStep, replay } from '../geometry/flat';
-import { ShapedDesign, shapeDesign } from '../geometry/shaping';
+import { FoldStep } from '../geometry/flat';
 import { dartFoldSteps, dartShape } from '../designs/dartSteps';
+import { buildDesign } from '../designs/planeSpec';
 import { buildPlane } from '../physics/plane';
 import { computeMassProperties } from '../physics/mass';
 import { analyzeGlide } from '../physics/analysis';
@@ -13,17 +13,6 @@ import { FoldEditor } from './foldEditor';
 import { ShapePreview } from './shapePreview';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
-
-export function shapeParamsOf(d: DesignSpec) {
-  return { angles: d.angles, elevatorDeg: d.elevatorDeg, elevatorChord: d.elevatorChordMm / 1000, turnAround: d.turnAround, upsideDown: d.upsideDown };
-}
-
-/** Fold and shape a design spec; `steps` beyond the first invalid one are dropped. */
-export function buildDesign(d: DesignSpec): { flat: FlatState; shaped: ShapedDesign; validSteps: number; error?: string } {
-  const r = replay(PAPERS[d.paper], d.steps);
-  const validSteps = r.error ? r.error.step : d.steps.length;
-  return { flat: r.state, shaped: shapeDesign(r.state, shapeParamsOf(d)), validSteps, error: r.error?.message };
-}
 
 export function describeStep(s: FoldStep): string {
   if (s.kind === 'flip') return 'Turn over';

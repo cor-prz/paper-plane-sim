@@ -6,13 +6,13 @@ not hand-tuned per plane.
 
 ## Status
 
-**Step 3 of 5: interactive folding.** The physics core (step 1) is tested against theory, and the
-3D viewer (step 2) throws any design.
+**Step 4 of 5: scenarios and comparisons.** Fold a design, throw it, and compare planes side by
+side in everyday situations, across throw settings and through random gusts.
 
 ```bash
 npm install
 npm run dev       # the app at http://localhost:5173
-npm test          # 32 validation tests
+npm test          # 50 validation tests
 npm run report    # command-line version: fold, analyse and throw the classic dart
 ```
 
@@ -42,8 +42,28 @@ npm run report    # command-line version: fold, analyse and throw the classic da
   **Free**.
 - **X-ray** shows the stacked paper layers (darker = more layers), the centre of gravity (CG) and
   the neutral point (NP).
+- **Gusts** add random wind changes of realistic sizes; **New gust pattern** throws again through
+  different gusts. The wind is set at head height and slows near the ground.
 - Keys: space plays or pauses, Enter replays. The URL stores the current setup, so any
   configuration can be shared as a link.
+
+### 3 · Compare
+
+- Tick up to four planes: the dart as set in the Fly tab, your design from the Fold tab, and up to
+  six saved copies (**Save the dart**, **Save my design**). Saved planes stay in your browser.
+- Choose a test:
+  - **Everyday situations**: your throw indoors, in a light breeze (into it, with it, from the
+    side), on a windy day and in the mountains. With gusts, each plane is thrown 15 times through
+    the same gusts; the chart shows the median and the range of 8 throws in 10.
+  - **Vary one thing**: distance or flight time as one setting changes, such as throw speed,
+    direction, nose tilt, release height, headwind, crosswind or altitude.
+  - **Gusty air**: 10 to 50 throws per plane through random gusts, one dot per throw. It shows how
+    consistent each design is.
+  - **Best throw**: a map of every throw speed and direction for one plane, marking the longest
+    steady flight.
+- Every chart has a table view, and a table compares the planes' mass, size, stability and glide.
+- Throws run in parallel in background workers (the 128 throws of the situations test take about a
+  second), and results are kept, so going back to a test is instant.
 
 ## How it works
 
@@ -60,10 +80,11 @@ See [docs/physics-model.md](docs/physics-model.md) for every equation, source an
 | Folder | Contents |
 |---|---|
 | `src/geometry/` | Paper specs, the 3D folding kernel, flat folding for the editor, and 3D shaping |
-| `src/designs/` | The classic dart, as a parametric model and as editor fold steps |
-| `src/physics/` | Mass properties, atmosphere, aerodynamics, added mass, flight, glide analysis |
+| `src/designs/` | The classic dart (parametric and as editor fold steps), and the plain-data plane spec |
+| `src/physics/` | Mass properties, atmosphere, wind and gusts, aerodynamics, added mass, flight, glide analysis |
+| `src/sim/` | Throw settings, comparison scenarios and the task runner shared by the app's workers and the report |
 | `tests/` | Validation against analytic results |
-| `src/app/` | The app: fold editor (SVG), shape preview and flight viewer (Three.js), with Vite |
+| `src/app/` | The app: fold editor (SVG), shape preview and flight viewer (Three.js), comparison charts (SVG), worker pool; built with Vite |
 | `scripts/report.ts` | Command-line report |
 
 ## Roadmap
@@ -71,5 +92,5 @@ See [docs/physics-model.md](docs/physics-model.md) for every equation, source an
 1. ~~**Physics core**: mass, vortex lattice and paper corrections, 6-DOF flight, glide analysis~~
 2. ~~**3D viewer**: Three.js scene; launch the plane and replay its trajectory with metrics~~
 3. ~~**Interactive folding**: draw fold lines on the sheet, then shape wings and elevators~~
-4. **Scenarios and comparisons**: launch sweeps, wind and turbulence, side-by-side designs, charts
+4. ~~**Scenarios and comparisons**: launch sweeps, wind and turbulence, side-by-side designs, charts~~
 5. **Real-world validation**: film real throws and calibrate the paper corrections
