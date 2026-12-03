@@ -18,6 +18,7 @@ interface FlightView {
   traveled: Line2;
   track: Line2;
   landing: THREE.Group;
+  landingLabel: THREE.Sprite;
 }
 
 const tmpQ = new THREE.Quaternion();
@@ -49,6 +50,7 @@ export class Viewer {
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.01, 600);
   private controls: OrbitControls;
   private mode: CameraMode = 'follow';
+  private active = true;
   private plane?: ReturnType<typeof buildPlaneObject>;
   private markers = new THREE.Group();
   private current?: FlightView;
@@ -203,7 +205,7 @@ export class Viewer {
     landing.visible = flight.landed;
 
     this.scene.add(full, traveled, track, landing);
-    this.current = { flight, full, traveled, track, landing };
+    this.current = { flight, full, traveled, track, landing, landingLabel: label };
   }
 
   private points(f: FlightResult): number[] {
@@ -212,9 +214,15 @@ export class Viewer {
     return pts;
   }
 
+  /** The canvas is shared with the Fold tab: release mouse control while that tab is open. */
+  setActive(on: boolean) {
+    this.active = on;
+    this.controls.enabled = on && (this.mode === 'plane' || this.mode === 'free');
+  }
+
   setMode(mode: CameraMode) {
     this.mode = mode;
-    this.controls.enabled = mode === 'plane' || mode === 'free';
+    this.controls.enabled = this.active && (mode === 'plane' || mode === 'free');
     if (!this.plane) return;
     const p = this.plane.group.position;
     if (mode === 'plane') {
@@ -273,6 +281,10 @@ export class Viewer {
     } else {
       this.controls.update();
     }
+    // The landing label would fill the screen when the follow camera arrives next to it: fade it out up close.
+    const lbl = this.current.landingLabel;
+    const near = this.camera.position.distanceTo(lbl.getWorldPosition(new THREE.Vector3()));
+    lbl.material.opacity = THREE.MathUtils.clamp((near - 1.5) / 1.5, 0, 1);
     this.renderer.render(this.scene, this.camera);
   }
 

@@ -12,15 +12,78 @@
       <aside id="panel">
         <header>
           <h1>Paper Plane Simulator</h1>
-          <p class="sub">Classic dart. Every number comes from the folded shape.</p>
+          <p class="sub">Fold a sheet, then throw it. Every number comes from the folded shape.</p>
+          <nav class="tabs" role="tablist" aria-label="Mode">
+            <button role="tab" id="tab-fold" data-tab="fold" aria-controls="fold-panel"><b>1</b> Fold</button>
+            <button role="tab" id="tab-fly" data-tab="fly" aria-controls="fly-panel"><b>2</b> Fly</button>
+          </nav>
         </header>
+
+        <div id="fold-panel" class="tabpanel" role="tabpanel" aria-labelledby="tab-fold" hidden>
+          <section class="group">
+            <h2>Sheet</h2>
+            <div class="ctl">
+              <div class="ctl-head"><label for="fold-paper">Paper</label></div>
+              <select id="fold-paper"></select>
+            </div>
+            <div class="row">
+              <button id="fold-blank">Blank sheet</button>
+              <button id="fold-example" title="Load the eight steps of the classic dart">Classic dart example</button>
+            </div>
+          </section>
+          <section class="group">
+            <h2>Fold</h2>
+            <div class="ctl">
+              <div class="ctl-head"><span class="lbl">Fold type</span></div>
+              <div class="seg wide" id="fold-type" role="group" aria-label="Fold type">
+                <button data-v="valley" class="on" title="The paper comes up and over the top, toward you">Valley</button><button data-v="mountain" title="The paper goes down and behind">Mountain</button>
+              </div>
+            </div>
+            <div class="ctl">
+              <div class="ctl-head"><span class="lbl">Layers</span></div>
+              <div class="seg wide" id="fold-layers" role="group" aria-label="Layers to fold">
+                <button data-v="all" class="on" title="Fold every layer on that side of the line">All layers</button><button data-v="flap" title="Fold only the flap you click, with whatever is tucked inside it">Just the flap I click</button>
+              </div>
+            </div>
+            <div class="row">
+              <button id="fold-flip" title="Turn the paper over, left to right">Turn over</button>
+              <button id="fold-undo" title="Undo (Ctrl/⌘ Z)">Undo</button>
+              <button id="fold-redo" title="Redo (Ctrl/⌘ Shift Z)">Redo</button>
+            </div>
+            <ol id="fold-steps" class="steps"></ol>
+          </section>
+          <section class="group">
+            <h2>Shape</h2>
+            <div id="shape-folds"></div>
+            <div id="shape-sliders"></div>
+            <div class="row">
+              <button id="shape-turn" aria-pressed="false" title="Swap nose and tail if the plane faces the wrong way">Turn around</button>
+              <button id="shape-flip" aria-pressed="false" title="Flip it over if the body ends up on top of the wings">Upside down</button>
+            </div>
+            <p id="shape-stats" class="stats" aria-live="polite"></p>
+          </section>
+          <footer>
+            <button id="fold-fly" class="primary">Fly it →</button>
+          </footer>
+        </div>
+
+        <div id="fly-panel" class="tabpanel" role="tabpanel" aria-labelledby="tab-fly" hidden>
         <section class="group" data-group="plane">
           <h2>Plane</h2>
           <div class="ctl">
-            <div class="ctl-head"><label for="paper">Paper</label></div>
-            <select id="paper"></select>
+            <div class="ctl-head"><span class="lbl">Design</span></div>
+            <div class="seg wide" id="fly-design" role="group" aria-label="Design">
+              <button data-v="dart">Classic dart</button><button data-v="custom">My design</button>
+            </div>
           </div>
-          <div class="sliders"></div>
+          <p id="custom-note" class="note" hidden>The plane you folded in the Fold tab. <a href="#" id="edit-design">Edit it</a></p>
+          <div id="dart-ctls">
+            <div class="ctl">
+              <div class="ctl-head"><label for="paper">Paper</label></div>
+              <select id="paper"></select>
+            </div>
+            <div class="sliders"></div>
+          </div>
           <label class="check"><input type="checkbox" id="noseClip" /> Paper clip on the nose (0.5 g)</label>
         </section>
         <section class="group" data-group="throw">
@@ -35,10 +98,25 @@
           <button id="replay" class="primary" title="Enter">Replay throw</button>
           <button id="reset">Reset all</button>
         </footer>
+        </div>
       </aside>
 
       <main id="stage">
         <canvas id="view"></canvas>
+
+        <div id="fold-stage" hidden>
+          <div id="fold-svg"></div>
+          <div class="fold-bar">
+            <div class="seg" id="fold-view" role="group" aria-label="View">
+              <button data-v="flat" class="on">Flat</button><button data-v="3d">3D</button>
+            </div>
+            <p id="fold-hint" class="hint" aria-live="polite"></p>
+          </div>
+          <div id="fold-empty" class="empty-card">
+            <b>Drag a line across the sheet to make your first fold.</b>
+            New to paper planes? Load the <button class="link" id="empty-example">classic dart example</button> and step through its folds with Undo and Redo.
+          </div>
+        </div>
 
         <div id="hud-top">
           <div id="tiles" class="tiles"></div>

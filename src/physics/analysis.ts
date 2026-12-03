@@ -9,14 +9,20 @@
  * static margin = (x_cg - x_np) / reference chord.
  */
 import { Environment } from './atmosphere';
-import { evaluateAero } from './aero/forces';
+import { AeroBreakdown, evaluateAero } from './aero/forces';
 import { PlaneModel } from './plane';
 import { Vec3, deg, rad } from '../math/vec';
 
 export interface GlideAnalysis {
   trimmed: boolean;
-  /** Why no trim was found, if not trimmed. */
+  /** Why no trim was found, if not trimmed; or a caveat about the trim found. */
   note?: string;
+  /**
+   * The only balance point is past the stall (most of the wing in separated flow): the plane
+   * mushes down nose-high instead of gliding, and the static margin there says little about
+   * how it behaves when thrown.
+   */
+  deepStall: boolean;
   alphaDeg: number;
   speed: number;
   glideRatio: number;
@@ -82,7 +88,7 @@ export function analyzeGlide(plane: PlaneModel, env: Environment): GlideAnalysis
   const reynolds = (V * lat.refChord) / env.air.nu;
   if (Number.isNaN(alpha)) {
     return {
-      trimmed: false, note, alphaDeg: NaN, speed: NaN, glideRatio: NaN, glideAngleDeg: NaN, sinkRate: NaN,
+      trimmed: false, note, deepStall: false, alphaDeg: NaN, speed: NaN, glideRatio: NaN, glideAngleDeg: NaN, sinkRate: NaN,
       CL: NaN, CD: NaN, staticMargin: NaN, neutralPointFromNose: NaN, cgFromNose, reynolds,
     };
   }
@@ -90,6 +96,13 @@ export function analyzeGlide(plane: PlaneModel, env: Environment): GlideAnalysis
   const { L, D } = loadsAt(plane, env, alpha, V);
   const glideAngle = Math.atan2(D, L);
   if (L <= 0) note = 'Trims at zero or negative lift: it will dive.';
+  const flow: AeroBreakdown = { friction: [0, 0, 0], vortexLift: [0, 0, 0], attachedFraction: 1 };
+  evaluateAero(plane.aero, [V * Math.cos(alpha), -V * Math.sin(alpha), 0], [0, 0, 0], env.air, flow);
+  const deepStall = flow.attachedFraction < 0.5;
+  if (deepStall) {
+    note = `Only balances past the stall, nose up at ${deg(alpha).toFixed(0)}°: it will drop instead of gliding. ` +
+      'Move the weight forward (fold more paper into the nose) or bend the elevator less.';
+  }
 
   // Static margin from small perturbations of alpha.
   const da = rad(0.5);
@@ -101,6 +114,7 @@ export function analyzeGlide(plane: PlaneModel, env: Environment): GlideAnalysis
   return {
     trimmed: L > 0,
     note,
+    deepStall,
     alphaDeg: deg(alpha),
     speed: V,
     glideRatio: L / D,

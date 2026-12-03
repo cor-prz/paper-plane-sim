@@ -23,6 +23,30 @@ paper-plane throws.
 - Tested: paper area is conserved through the whole dart sequence, and folding twice about the same
   line returns the original sheet.
 
+### Folding in the editor (`src/geometry/flat.ts`, `src/geometry/shaping.ts`): Exact geometry, simplified rules
+
+- **Flat folding.** Every fold made in the editor is a flat (180°) fold on the table. Each face
+  keeps a 2D placement (a mirror when it lies back side up) and a stacking order. A valley fold
+  lays the moving paper on top of the stack, reversed; a mountain fold tucks it underneath. Turning
+  the paper over mirrors it and reverses the stack.
+- **Which paper moves.** "All layers" moves everything on the chosen side of the line. "Just the
+  flap I click" starts from the clicked layer and adds any piece joined to it by uncut paper, plus
+  any layer lying in its path (above it for a valley fold, below for a mountain fold). Layers tucked
+  inside a flap therefore travel with it, as they do in real paper.
+- **Opening folds in 3D.** Each fold remembers its crease. Reopened in step order, a fold rotates
+  every face it moved about that crease. A fold is **locked** when a later fold moved part of its
+  paper but not all of it: opening it would tear the paper, so it stays flat. For the dart, the
+  half fold and both wing folds can open; the nose folds are locked.
+- **Which way it flies.** Up is the normal of the largest surface, flipped so the CG hangs below the
+  wings. The nose is along the axis of least inertia, at the end that puts the CG ahead of the
+  middle of the wing area. Both can be overridden ("Turn around", "Upside down").
+- **Elevators.** The rear strip of each wing is bent about a hinge across the wing.
+- Not modelled: curved or rolled folds, squash and reverse folds, paper springing back, slots and
+  tabs that lock layers together.
+- Tested: folding the dart step by step in the editor gives exactly the same mass, CG, neutral
+  point, glide ratio and trim speed as the parametric dart. Reopening a fold fully gives back the
+  flat sheet.
+
 ## 2. Mass properties (`src/physics/mass.ts`): Exact
 
 - mass = area × layers × grammage (A4 at 80 g/m² = 4.99 g).
@@ -81,6 +105,12 @@ crease bumps, ground effect, turbulence.
 - With air removed, the flight matches the analytic projectile.
 - Touchdown is detected when any vertex of the plane reaches the ground.
 
+**Steady-glide analysis** (`analysis.ts`) finds the angle of attack where the pitch moment about
+the CG is zero and nose-down for any increase (a stable balance point). It then finds the speed at
+which the aerodynamic force equals the weight. If that balance point has more than half the wing in
+separated flow, it is flagged as **deep stall**. The plane only balances while sinking nose-high,
+and the static margin there does not describe how it behaves when thrown.
+
 ## 6. Atmosphere (`src/physics/atmosphere.ts`): Exact (standard models)
 
 - ISA pressure versus altitude, ideal-gas density, Sutherland viscosity. Humidity is ignored
@@ -97,3 +127,7 @@ crease bumps, ground effect, turbulence.
    dies out instead of growing. **Validate this first.**
 3. **Glide ratio about 4 at about 4.7 m/s** for the default dart. Adding a nose clip trades glide
    ratio for stability and speed.
+4. **A plain rectangular wing tumbles.** Fold the nose down twice, fold in half, open flat wings:
+   the CG still sits near 40 % of the chord, behind the quarter-chord. The plane is unstable in
+   normal flight, balances only in deep stall (about 23°), and flips over when thrown. A swept
+   leading edge or much more paper in the nose should fix it.

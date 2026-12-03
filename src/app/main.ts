@@ -1,6 +1,6 @@
 /**
- * Viewer app: controls -> fold + physics -> 3D playback + results.
- * Any change re-folds (if the design changed), re-analyses and re-throws immediately;
+ * App: a Fold tab (flat folding, then 3D shaping) and a Fly tab (controls -> physics -> 3D playback).
+ * In the Fly tab any change re-folds (if the design changed), re-analyses and re-throws immediately;
  * the previous throw stays as a grey ghost and every stat shows its change.
  */
 import { PAPERS } from '../geometry/paper';
@@ -10,13 +10,65 @@ import { analyzeGlide, GlideAnalysis } from '../physics/analysis';
 import { FlightResult, simulate } from '../physics/flight';
 import { makeEnvironment } from '../physics/atmosphere';
 import { describeFlight } from '../physics/insights';
-import { AppState, DEFAULT_STATE, PaperKey, SLIDERS, stateFromHash, stateToHash } from './state';
+import { FoldedShape } from '../geometry/shape';
+import {
+  AppState, DEFAULT_STATE, DesignSpec, PaperKey, SLIDERS,
+  decodeDesign, emptyDesign, encodeDesign, stateFromHash, stateToHash,
+} from './state';
 import { CameraMode, Viewer, sampleAt } from './viewer';
+import { buildDesign, createFoldTab } from './foldTab';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
+const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
 let state: AppState = stateFromHash(location.hash);
+let design: DesignSpec = decodeDesign(hashParams.get('d') ?? '') ?? emptyDesign();
+type Tab = 'fold' | 'fly';
+let tab: Tab = hashParams.get('tab') === 'fly' ? 'fly' : 'fold';
+
 const viewer = new Viewer($('#view'));
+const foldTab = createFoldTab({
+  renderer: viewer.renderer,
+  canvas: $('#view'),
+  initial: design,
+  onChange: (d) => { design = d; writeHash(); },
+  onFly: () => {
+    state = { ...state, design: 'custom' };
+    syncControls();
+    setTab('fly');
+  },
+});
+
+function writeHash() {
+  const p = new URLSearchParams(stateToHash(state));
+  if (tab !== 'fold') p.set('tab', tab);
+  if (design.steps.length || design.paper !== 'a4') p.set('d', encodeDesign(design));
+  history.replaceState(null, '', `#${p.toString()}`);
+}
+
+// ------------------------------------------------------------------ tabs
+
+function setTab(t: Tab) {
+  tab = t;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.tabs button')) {
+    const on = b.dataset.tab === t;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+  }
+  $('#fold-panel').hidden = t !== 'fold';
+  $('#fly-panel').hidden = t !== 'fly';
+  $('#fold-stage').hidden = t !== 'fold';
+  $('#hud-top').hidden = t !== 'fly';
+  $('#hud-bottom').hidden = t !== 'fly';
+  viewer.setActive(t === 'fly');
+  foldTab.setActive(t === 'fold');
+  if (t === 'fly') run();
+  writeHash();
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>('.tabs button')) {
+  b.addEventListener('click', () => setTab(b.dataset.tab as Tab));
+}
+$('#edit-design').addEventListener('click', (e) => { e.preventDefault(); setTab('fold'); });
 
 // ------------------------------------------------------------------ controls
 
@@ -43,6 +95,10 @@ for (const def of SLIDERS) {
 }
 
 function syncControls() {
+  const custom = state.design === 'custom';
+  document.querySelectorAll<HTMLButtonElement>('#fly-design button').forEach((b) => b.classList.toggle('on', b.dataset.v === state.design));
+  $('#dart-ctls').hidden = custom;
+  $('#custom-note').hidden = !custom;
   paperSelect.value = state.paper;
   clipBox.checked = state.noseClip;
   for (const def of SLIDERS) {
@@ -55,13 +111,18 @@ function syncControls() {
 
 paperSelect.addEventListener('change', () => { state = { ...state, paper: paperSelect.value as PaperKey }; scheduleRun(); });
 clipBox.addEventListener('change', () => { state = { ...state, noseClip: clipBox.checked }; scheduleRun(); });
-$('#reset').addEventListener('click', () => { state = { ...DEFAULT_STATE }; syncControls(); scheduleRun(); });
+for (const b of document.querySelectorAll<HTMLButtonElement>('#fly-design button')) {
+  b.addEventListener('click', () => { state = { ...state, design: b.dataset.v as AppState['design'] }; syncControls(); scheduleRun(); });
+}
+// "Reset all" resets the dart and the throw, not which design is being flown.
+$('#reset').addEventListener('click', () => { state = { ...DEFAULT_STATE, design: state.design }; syncControls(); scheduleRun(); });
 $('#replay').addEventListener('click', replay);
 
 // ------------------------------------------------------------------ physics
 
 interface Run { flight: FlightResult; glide: GlideAnalysis; plane: PlaneModel }
 let planeKey = '';
+let runKey = '';
 let plane: PlaneModel | undefined;
 let current: Run | undefined;
 let previous: Run | undefined;
@@ -72,14 +133,34 @@ function scheduleRun() {
   runTimer = window.setTimeout(run, 90);
 }
 
+/** The folded design from the Fold tab, with the paper clip under its nose if asked. */
+function customShape(d: DesignSpec, clip: boolean): FoldedShape {
+  const shape = buildDesign(d).shaped.shape;
+  if (!clip) return shape;
+  // Flight axes: x points to the nose. Clip it 3 cm behind the tip, on the lowest paper there.
+  const verts = shape.facets.flatMap((f) => f.vertices);
+  const noseX = Math.max(...verts.map((v) => v[0]));
+  const front = verts.filter((v) => v[0] > noseX - 0.05);
+  const minY = Math.min(...front.map((v) => v[1]));
+  const meanZ = front.reduce((sum, v) => sum + v[2], 0) / front.length;
+  return { ...shape, pointMasses: [{ label: 'paper clip', mass: 0.0005, position: [noseX - 0.03, minY + 0.004, meanZ] }] };
+}
+
+/** Fold, analyse and throw. Skips the work if nothing changed since the last run. */
 function run() {
-  history.replaceState(null, '', `#${stateToHash(state)}`);
+  writeHash();
   try {
-    const paper = PAPERS[state.paper];
-    const key = JSON.stringify([state.paper, state.dihedralDeg, state.elevatorDeg, state.elevatorChordMm, state.keelDepthMm, state.noseClip]);
+    const custom = state.design === 'custom';
+    const key = custom
+      ? JSON.stringify(['custom', encodeDesign(design), state.noseClip])
+      : JSON.stringify([state.paper, state.dihedralDeg, state.elevatorDeg, state.elevatorChordMm, state.keelDepthMm, state.noseClip]);
+    const fullKey = JSON.stringify([key, state]);
+    if (fullKey === runKey && current) return;
+    runKey = fullKey;
     const designChanged = key !== planeKey || !plane;
     if (designChanged) {
-      plane = buildPlane(makeDart({
+      const paper = PAPERS[state.paper];
+      plane = buildPlane(custom ? customShape(design, state.noseClip) : makeDart({
         paper,
         dihedralDeg: state.dihedralDeg,
         elevatorDeg: state.elevatorDeg,
@@ -207,6 +288,7 @@ $<HTMLInputElement>('#xray').addEventListener('change', (e) => {
   viewer.setXray(xray);
 });
 window.addEventListener('keydown', (e) => {
+  if (tab !== 'fly') return;
   const tag = (e.target as HTMLElement).tagName;
   if (tag === 'INPUT' && (e.target as HTMLInputElement).type !== 'range' && (e.target as HTMLInputElement).type !== 'checkbox') return;
   if (e.code === 'Space') { e.preventDefault(); setPlaying(!playing); }
@@ -218,7 +300,9 @@ function frame(now: number) {
   // rAF timestamps can precede the module's first performance.now(): never step backwards.
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
-  if (current) {
+  if (tab === 'fold') {
+    foldTab.render();
+  } else if (current) {
     if (playing) {
       t += dt * speed;
       if (t >= duration()) { t = duration(); playing = false; }
@@ -236,5 +320,5 @@ function frame(now: number) {
 }
 
 syncControls();
-run();
+setTab(tab);
 requestAnimationFrame(frame);

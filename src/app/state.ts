@@ -1,9 +1,12 @@
 /** Everything the user can change, with defaults, ranges, and URL-hash persistence. */
 import { PAPERS } from '../geometry/paper';
+import { FoldStep } from '../geometry/flat';
 
 export type PaperKey = keyof typeof PAPERS;
 
 export interface AppState {
+  /** Fly the parametric classic dart, or the design from the Fold tab. */
+  design: 'dart' | 'custom';
   // plane
   paper: PaperKey;
   dihedralDeg: number;
@@ -25,6 +28,7 @@ export interface AppState {
 }
 
 export const DEFAULT_STATE: AppState = {
+  design: 'dart',
   paper: 'a4',
   dihedralDeg: 10,
   elevatorDeg: 5,
@@ -45,7 +49,7 @@ export const DEFAULT_STATE: AppState = {
 export type Group = 'plane' | 'throw' | 'air';
 
 export interface SliderDef {
-  key: Exclude<keyof AppState, 'paper' | 'noseClip'>;
+  key: Exclude<keyof AppState, 'paper' | 'noseClip' | 'design'>;
   group: Group;
   label: string;
   hint: string;
@@ -88,6 +92,8 @@ export function stateFromHash(hash: string): AppState {
     const key = k as keyof AppState;
     if (key === 'paper') {
       if (v in PAPERS) s.paper = v as PaperKey;
+    } else if (key === 'design') {
+      if (v === 'dart' || v === 'custom') s.design = v;
     } else if (key === 'noseClip') {
       s.noseClip = v === 'true';
     } else {
@@ -96,4 +102,38 @@ export function stateFromHash(hash: string): AppState {
     }
   }
   return s;
+}
+
+// ------------------------------------------------------------------ folded designs
+
+/** A design from the Fold tab: everything needed to refold it exactly. */
+export interface DesignSpec {
+  paper: PaperKey;
+  steps: FoldStep[];
+  /** Fold angle (deg) per step index; 180 = flat. */
+  angles: Record<number, number>;
+  elevatorDeg: number;
+  elevatorChordMm: number;
+  turnAround: boolean;
+  upsideDown: boolean;
+}
+
+export const emptyDesign = (paper: PaperKey = 'a4'): DesignSpec => ({
+  paper, steps: [], angles: {}, elevatorDeg: 5, elevatorChordMm: 15, turnAround: false, upsideDown: false,
+});
+
+const round = (_k: string, v: unknown) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
+
+export function encodeDesign(d: DesignSpec): string {
+  return btoa(JSON.stringify(d, round)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function decodeDesign(s: string): DesignSpec | undefined {
+  try {
+    const d = JSON.parse(atob(s.replace(/-/g, '+').replace(/_/g, '/'))) as DesignSpec;
+    if (!Array.isArray(d.steps) || !(d.paper in PAPERS)) return undefined;
+    return { ...emptyDesign(d.paper), ...d };
+  } catch {
+    return undefined;
+  }
 }

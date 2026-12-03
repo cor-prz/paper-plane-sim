@@ -17,6 +17,11 @@ export function describeFlight(glide: GlideAnalysis, flight: FlightResult): Verd
       ? { level: 'critical', title: 'Pitches up and tumbles', detail: 'The CG is too far back or the elevator is bent up too much.' }
       : { level: 'critical', title: 'Dives', detail: 'Nothing holds the nose up. Bend the elevator up a few degrees.' };
   }
+  if (glide.deepStall) {
+    return flight.wentInverted
+      ? { level: 'critical', title: 'Pitches up and tumbles', detail: 'It only balances past the stall. Move the CG forward or bend the elevator less.' }
+      : { level: 'critical', title: 'Stalls and drops', detail: 'It only balances past the stall, so it sinks nose-high. Move the CG forward or bend the elevator less.' };
+  }
   if (glide.glideAngleDeg > 40) {
     return { level: 'critical', title: 'Dives', detail: 'It trims at almost zero lift. Bend the elevator up a few degrees.' };
   }
