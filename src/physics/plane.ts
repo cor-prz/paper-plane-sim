@@ -28,6 +28,11 @@ export interface BuildOptions {
   aero?: Partial<AeroParams>;
 }
 
+/** The same plane with other aerodynamic parameters (cheap: the vortex-lattice solution is reused). */
+export function withAero(plane: PlaneModel, aero: Partial<AeroParams>): PlaneModel {
+  return { ...plane, aero: makeAeroModel(plane.aero.lattice, plane.aero.vlm, { ...DEFAULT_AERO, ...aero }) };
+}
+
 export function buildPlane(shape: FoldedShape, opts: BuildOptions = {}): PlaneModel {
   const mass = computeMassProperties(shape);
   const lattice = buildLattice(shape.facets, mass.cg, { ...DEFAULT_LATTICE, ...opts.lattice });

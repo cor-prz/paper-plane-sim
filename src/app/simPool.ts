@@ -37,6 +37,14 @@ export class SimPool {
 
   get size() { return this.workers.length; }
 
+  /** Stop every worker; the pool cannot be used afterwards. */
+  dispose() {
+    this.batch++;
+    this.queue = [];
+    for (const { w } of this.workers) w.terminate();
+    this.workers = [];
+  }
+
   /**
    * Run tasks; results arrive through onResult as they finish (undefined if a task failed).
    * Resolves with all results, or never if a newer batch replaced this one.

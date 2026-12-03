@@ -17,6 +17,7 @@
             <button role="tab" id="tab-fold" data-tab="fold" aria-controls="fold-panel"><b>1</b> Fold</button>
             <button role="tab" id="tab-fly" data-tab="fly" aria-controls="fly-panel"><b>2</b> Fly</button>
             <button role="tab" id="tab-compare" data-tab="compare" aria-controls="compare-panel"><b>3</b> Compare</button>
+            <button role="tab" id="tab-validate" data-tab="validate" aria-controls="validate-panel"><b>4</b> Validate</button>
           </nav>
         </header>
 
@@ -152,6 +153,59 @@
             <p class="note"><span id="cmp-throw"></span> <a href="#" id="cmp-edit-throw">Change it in the Fly tab</a></p>
           </section>
         </div>
+        <div id="validate-panel" class="tabpanel" role="tabpanel" aria-labelledby="tab-validate" hidden>
+          <section class="group">
+            <h2>Real throws</h2>
+            <ul id="val-throws" class="plane-list throw-list"></ul>
+            <div class="row">
+              <button id="val-add" class="primary" title="Open a video of a throw, filmed from the side">Add a throw video</button>
+            </div>
+            <button id="val-add-same" class="small" hidden title="Another throw in the video that is open, with the same tape marks">Another throw in this video</button>
+            <input type="file" id="val-file" accept="video/*" hidden />
+            <p class="note">Film from the side, with a tape measure on the floor along the flight: <a href="https://github.com/cor-prz/paper-plane-sim/blob/main/docs/validation.md" target="_blank" rel="noopener">how to film a throw</a>. Videos stay on your computer.</p>
+          </section>
+          <section class="group" id="val-this" hidden>
+            <h2>This throw</h2>
+            <div class="ctl">
+              <div class="ctl-head"><label for="val-name">Name</label></div>
+              <input id="val-name" class="text" type="text" maxlength="60" />
+            </div>
+            <div class="ctl">
+              <div class="ctl-head"><label for="val-plane" title="Set the plane up to match the one you threw: wing angle, elevator, nose clip">Plane thrown</label></div>
+              <select id="val-plane"></select>
+              <p id="val-plane-detail" class="note"></p>
+            </div>
+            <div class="ctl">
+              <div class="ctl-head"><span class="lbl">What it did</span></div>
+              <div class="seg wide small-seg" id="val-outcome" role="group" aria-label="What it did"></div>
+            </div>
+            <div class="fields">
+              <label>Temperature <span><input type="number" id="val-temp" step="1" /> °C</span></label>
+              <label>Altitude <span><input type="number" id="val-alt" step="10" /> m</span></label>
+              <label title="Wind blowing toward the thrower (negative: from behind). 0 indoors.">Headwind <span><input type="number" id="val-wind" step="0.1" /> m/s</span></label>
+              <label title="Optional: where it landed, measured with the tape from the release point">Landed at (tape) <span><input type="number" id="val-tape" step="0.01" min="0" /> m</span></label>
+            </div>
+          </section>
+          <section class="group">
+            <h2>Calibrate</h2>
+            <p id="val-cal-note" class="note"></p>
+            <div id="val-params" class="checks"></div>
+            <div class="row">
+              <button id="val-calibrate" class="primary">Calibrate</button>
+              <button id="val-cancel" hidden>Stop</button>
+            </div>
+            <label class="check"><input type="checkbox" id="val-use" /> Fly every tab with the calibrated model</label>
+          </section>
+          <section class="group">
+            <h2>Your data</h2>
+            <div class="row">
+              <button id="val-export" class="small" title="Throws, tracks and calibration as a JSON file (no video)">Save to a file</button>
+              <button id="val-import" class="small">Load a file</button>
+            </div>
+            <input type="file" id="val-import-file" accept=".json,application/json" hidden />
+            <p id="val-file-note" class="note"></p>
+          </section>
+        </div>
       </aside>
 
       <main id="stage">
@@ -176,6 +230,84 @@
               <h3>The planes</h3>
               <div id="cmp-stats" class="table-wrap"></div>
             </section>
+          </div>
+        </div>
+
+        <div id="validate-stage" hidden>
+          <div class="val-head">
+            <div class="seg" id="val-view" role="group" aria-label="View">
+              <button data-v="video">Video</button><button data-v="model">Model vs video</button><button data-v="calibration">Calibration</button>
+            </div>
+            <p id="val-status" class="status" aria-live="polite"></p>
+          </div>
+          <div id="val-video-view" class="val-view">
+            <div class="val-toolbar">
+              <div class="seg" id="val-mode" role="group" aria-label="Step">
+                <button data-v="scale"><b>1</b> Mark the tape</button><button data-v="track"><b>2</b> Track the plane</button>
+              </div>
+              <div class="val-tool" data-mode="scale">
+                <label>Between the marks <input type="number" id="val-meters" min="0.1" step="0.01" /> m</label>
+                <button id="val-scale-clear" class="small">Clear marks</button>
+              </div>
+              <div class="val-tool" data-mode="track">
+                <button id="val-auto" class="small primary">Auto-track</button>
+                <label>Each click moves on <select id="val-step"><option>1</option><option>2</option><option>3</option><option>5</option></select> frames</label>
+                <label class="check inline" title="Move each click to the middle of the moving plane nearby"><input type="checkbox" id="val-snap" checked /> Snap</label>
+                <button id="val-del" class="small" title="Backspace">Delete point</button>
+                <button id="val-del-after" class="small">Delete from here on</button>
+              </div>
+              <div class="val-fps">
+                <label title="Frames per second of the video file">Video <input type="number" id="val-fps" min="1" step="0.01" /> fps</label>
+                <label title="Slow motion: the frame rate the camera filmed at (the same as the video otherwise)">filmed at <input type="number" id="val-rec-fps" min="1" step="1" /> fps</label>
+              </div>
+            </div>
+            <p id="val-hint" class="val-hint"></p>
+            <div class="val-canvas-wrap">
+              <canvas id="val-canvas"></canvas>
+              <div id="val-empty" class="empty-card">
+                <b>Open a video of a throw to start.</b>
+                Film from the side, with a tape measure on the floor under the flight. <button class="link" id="val-empty-open">Choose a video</button>
+              </div>
+              <div id="val-reopen-card" class="empty-card" hidden>
+                <b>The video isn't open.</b>
+                Videos are not kept between visits; the track and tape marks are. <button class="link" id="val-reopen">Open this throw's video again</button>
+              </div>
+            </div>
+            <div class="playbar val-bar">
+              <button class="icon" id="val-first" title="First tracked point">⇤</button>
+              <button class="icon" id="val-back10" title="10 frames back (Shift ←)">«</button>
+              <button class="icon" id="val-back" title="Previous frame (←)">‹</button>
+              <input type="range" id="val-scrub" min="0" max="1" step="1" value="0" aria-label="Frame" />
+              <button class="icon" id="val-fwd" title="Next frame (→)">›</button>
+              <button class="icon" id="val-fwd10" title="10 frames on (Shift →)">»</button>
+              <button class="icon" id="val-last" title="Last tracked point">⇥</button>
+              <span id="val-clock" class="clock"></span>
+            </div>
+          </div>
+          <div id="val-model-view" class="val-view val-scroll" hidden>
+            <div class="cmp-scroll">
+              <header class="cmp-head"><div><h2 id="val-model-title"></h2><p id="val-model-caption"></p></div></header>
+              <figure class="card">
+                <div id="val-model-legend" class="legend-row"></div>
+                <div id="val-path"></div>
+                <div id="val-path-table" class="table-wrap" hidden></div>
+                <footer><button id="val-path-toggle" class="small">Show as table</button></footer>
+              </figure>
+              <section class="card"><h3>Numbers</h3><div id="val-numbers" class="table-wrap"></div></section>
+            </div>
+          </div>
+          <div id="val-cal-view" class="val-view val-scroll" hidden>
+            <div class="cmp-scroll">
+              <header class="cmp-head"><div><h2 id="val-cal-title"></h2><p id="val-cal-caption"></p></div></header>
+              <section class="card"><h3>Paper corrections</h3><div id="val-cal-params" class="table-wrap"></div><div id="val-cal-warn"></div></section>
+              <figure class="card">
+                <h3>Where the model lands, compared with the video</h3>
+                <div id="val-cal-legend" class="legend-row"></div>
+                <div id="val-cal-chart"></div>
+                <div id="val-cal-table" class="table-wrap" hidden></div>
+                <footer><button id="val-cal-toggle" class="small">Show as table</button></footer>
+              </figure>
+            </div>
           </div>
         </div>
 

@@ -15,6 +15,13 @@
  *     C_N = C_N90 sin(alpha) (Hoerner, Fluid-Dynamic Drag) around `stallAngle`.
  *  4. Skin friction on both faces: laminar flat plate, Blasius Cf = 1.328 / sqrt(Re_chord).
  *
+ * Calibration factors (validation/calibrate.ts fits them to real throws; the defaults leave the
+ * published model exactly as described above):
+ *  - frictionFactor: surface drag as a multiple of smooth laminar friction (edges, creases, flutter).
+ *  - vortexLift: multiple of the Polhamus vortex lift.
+ *  - suction: fraction of the leading-edge suction that survives (0 = sharp edge, 1 = potential flow).
+ *    Suction that survives is not available to roll up into a leading-edge vortex.
+ *
  * "potential" model = plain VLM (attached, inviscid, full suction): used to validate against theory.
  */
 import { Air } from '../atmosphere';
@@ -31,6 +38,12 @@ export interface AeroParams {
   /** Flat-plate normal-force coefficient at 90 deg (Hoerner: ~1.17 for low aspect ratio plates). */
   cn90: number;
   skinFriction: boolean;
+  /** Surface drag as a multiple of smooth laminar (Blasius) friction. */
+  frictionFactor: number;
+  /** Multiple of the Polhamus leading-edge vortex lift. */
+  vortexLift: number;
+  /** Fraction of the leading-edge suction kept (0..1). */
+  suction: number;
 }
 
 export const DEFAULT_AERO: AeroParams = {
@@ -41,6 +54,9 @@ export const DEFAULT_AERO: AeroParams = {
   stallWidth: rad(4),
   cn90: 1.17,
   skinFriction: true,
+  frictionFactor: 1,
+  vortexLift: 1,
+  suction: 0,
 };
 
 export interface AeroModel {
@@ -79,6 +95,7 @@ export function evaluateAero(model: AeroModel, u: Vec3, w: Vec3, air: Air, out?:
   const rho = air.rho;
   const s0 = u[0], s1 = u[1], s2 = u[2], s3 = w[0], s4 = w[1], s5 = w[2];
   const potential = P.model === 'potential';
+  const suction = potential ? 0 : P.suction;
 
   let Fx = 0, Fy = 0, Fz = 0, Mx = 0, My = 0, Mz = 0;
   let frX = 0, frY = 0, frZ = 0, vlX = 0, vlY = 0, vlZ = 0, attachedArea = 0, totalArea = 0;
@@ -87,7 +104,7 @@ export function evaluateAero(model: AeroModel, u: Vec3, w: Vec3, air: Air, out?:
     const st = L.strips[k];
     const nx = st.normal[0], ny = st.normal[1], nz = st.normal[2];
     let fnSum = 0, ftx = 0, fty = 0, ftz = 0;
-    let mnx = 0, mny = 0, mnz = 0, wsum = 0, cpx = 0, cpy = 0, cpz = 0;
+    let mnx = 0, mny = 0, mnz = 0, wsum = 0, cpx = 0, cpy = 0, cpz = 0, mtx = 0, mty = 0, mtz = 0;
 
     for (let i = st.panelStart; i < st.panelEnd; i++) {
       const i3 = 3 * i;
@@ -117,7 +134,9 @@ export function evaluateAero(model: AeroModel, u: Vec3, w: Vec3, air: Air, out?:
       }
       const fn = fx * nx + fy * ny + fz * nz;
       fnSum += fn;
-      ftx += fx - fn * nx; fty += fy - fn * ny; ftz += fz - fn * nz;
+      const tx = fx - fn * nx, ty = fy - fn * ny, tz = fz - fn * nz;
+      ftx += tx; fty += ty; ftz += tz;
+      if (suction > 0) { mtx += my * tz - mz * ty; mty += mz * tx - mx * tz; mtz += mx * ty - my * tx; }
       mnx += fn * (my * nz - mz * ny); mny += fn * (mz * nx - mx * nz); mnz += fn * (mx * ny - my * nx);
       const aw = Math.abs(fn);
       wsum += aw; cpx += aw * mx; cpy += aw * my; cpz += aw * mz;
@@ -136,7 +155,7 @@ export function evaluateAero(model: AeroModel, u: Vec3, w: Vec3, air: Air, out?:
 
     // Attached: normal force + Polhamus vortex lift (lost suction rotated to the normal).
     const sgn = fnSum !== 0 ? Math.sign(fnSum) : Math.sign(vn);
-    const vortex = sgn * Math.hypot(ftx, fty, ftz) * model.vortexFraction[k];
+    const vortex = sgn * Math.hypot(ftx, fty, ftz) * model.vortexFraction[k] * P.vortexLift * (1 - suction);
     const nAtt = fnSum + vortex;
     const px = wsum > 0 ? cpx / wsum : cx, py = wsum > 0 ? cpy / wsum : cy, pz = wsum > 0 ? cpz / wsum : cz;
     // Post-stall flat plate: N = 1/2 rho V^2 A Cn90 sin(alpha), acting at the strip centroid.
@@ -150,6 +169,12 @@ export function evaluateAero(model: AeroModel, u: Vec3, w: Vec3, air: Air, out?:
     Mx += f * mnx + vf * (py * nz - pz * ny) + pf * (cy * nz - cz * ny);
     My += f * mny + vf * (pz * nx - px * nz) + pf * (cz * nx - cx * nz);
     Mz += f * mnz + vf * (px * ny - py * nx) + pf * (cx * ny - cy * nx);
+    if (suction > 0) {
+      // Surviving leading-edge suction: the in-plane part of the attached force, where it acts.
+      const sf = f * suction;
+      Fx += sf * ftx; Fy += sf * fty; Fz += sf * ftz;
+      Mx += sf * mtx; My += sf * mty; Mz += sf * mtz;
+    }
     vlX += vf * nx; vlY += vf * ny; vlZ += vf * nz;
     attachedArea += f * st.area; totalArea += st.area;
 
@@ -159,7 +184,7 @@ export function evaluateAero(model: AeroModel, u: Vec3, w: Vec3, air: Air, out?:
       const vt = Math.hypot(tx, ty, tz);
       if (vt > 1e-9) {
         const re = Math.max((vt * st.chord) / air.nu, 1e3);
-        const k2 = rho * vt * (1.328 / Math.sqrt(re)) * st.area; // = 1/2 rho V^2 Cf * 2 faces * A / V
+        const k2 = rho * vt * (1.328 / Math.sqrt(re)) * st.area * P.frictionFactor; // = 1/2 rho V^2 Cf * 2 faces * A / V
         const ffx = k2 * tx, ffy = k2 * ty, ffz = k2 * tz;
         Fx += ffx; Fy += ffy; Fz += ffz;
         Mx += cy * ffz - cz * ffy; My += cz * ffx - cx * ffz; Mz += cx * ffy - cy * ffx;

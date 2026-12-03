@@ -17,16 +17,18 @@ import {
 import { CameraMode, Viewer, sampleAt } from './viewer';
 import { createFoldTab } from './foldTab';
 import { createCompareTab } from './compare';
+import { createValidateTab } from './validate';
 import { SimPool } from './simPool';
+import { activeAero, modelNote, onModelChange } from './paperModel';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
 const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
 let state: AppState = stateFromHash(location.hash);
 let design: DesignSpec = decodeDesign(hashParams.get('d') ?? '') ?? emptyDesign();
-type Tab = 'fold' | 'fly' | 'compare';
+type Tab = 'fold' | 'fly' | 'compare' | 'validate';
 const hashTab = hashParams.get('tab');
-let tab: Tab = hashTab === 'fly' || hashTab === 'compare' ? hashTab : 'fold';
+let tab: Tab = hashTab === 'fly' || hashTab === 'compare' || hashTab === 'validate' ? hashTab : 'fold';
 
 const viewer = new Viewer($('#view'));
 const foldTab = createFoldTab({
@@ -50,8 +52,9 @@ function writeHash() {
 
 // ------------------------------------------------------------------ tabs
 
-// The Compare tab and its workers start the first time it is opened.
+// The Compare and Validate tabs (and their workers) start the first time they are opened.
 let compare: ReturnType<typeof createCompareTab> | undefined;
+let validate: ReturnType<typeof createValidateTab> | undefined;
 
 function setTab(t: Tab) {
   tab = t;
@@ -63,8 +66,10 @@ function setTab(t: Tab) {
   $('#fold-panel').hidden = t !== 'fold';
   $('#fly-panel').hidden = t !== 'fly';
   $('#compare-panel').hidden = t !== 'compare';
+  $('#validate-panel').hidden = t !== 'validate';
   $('#fold-stage').hidden = t !== 'fold';
   $('#compare-stage').hidden = t !== 'compare';
+  $('#validate-stage').hidden = t !== 'validate';
   $('#hud-top').hidden = t !== 'fly';
   $('#hud-bottom').hidden = t !== 'fly';
   viewer.setActive(t === 'fly');
@@ -73,6 +78,8 @@ function setTab(t: Tab) {
     compare ??= createCompareTab({ pool: new SimPool(), fly: () => ({ state, design }), goFly: () => setTab('fly') });
   }
   compare?.setActive(t === 'compare');
+  if (t === 'validate') validate ??= createValidateTab({ fly: () => ({ state, design }) });
+  validate?.setActive(t === 'validate');
   if (t === 'fly') run();
   writeHash();
 }
@@ -152,13 +159,14 @@ function run() {
   writeHash();
   try {
     const spec = flownPlane(state, design);
-    const key = planeKey(spec);
+    const aero = activeAero();
+    const key = JSON.stringify([planeKey(spec), aero ?? null]);
     const fullKey = JSON.stringify([key, state]);
     if (fullKey === runKey && current) return;
     runKey = fullKey;
     const designChanged = key !== builtKey || !plane;
     if (designChanged) {
-      plane = buildPlane(planeShape(spec));
+      plane = buildPlane(planeShape(spec), { aero });
       builtKey = key;
     }
     const { launch, env } = flightSetup(state);
@@ -229,7 +237,8 @@ function renderResults() {
   const mm = (x: number) => (Number.isFinite(x) ? `${(x * 1000).toFixed(0)} mm` : '—');
   $('#plane-info').textContent =
     `${(cur.plane.mass.mass * 1000).toFixed(2)} g · centre of gravity ${mm(g.cgFromNose)} behind the nose · ` +
-    `neutral point ${mm(g.neutralPointFromNose)} · steady glide at ${Number.isFinite(g.alphaDeg) ? g.alphaDeg.toFixed(1) : '—'}° angle of attack`;
+    `neutral point ${mm(g.neutralPointFromNose)} · steady glide at ${Number.isFinite(g.alphaDeg) ? g.alphaDeg.toFixed(1) : '—'}° angle of attack` +
+    (modelNote() ? ` · ${modelNote()}` : '');
 }
 
 // ------------------------------------------------------------------ playback
@@ -303,6 +312,9 @@ function frame(now: number) {
   }
   requestAnimationFrame(frame);
 }
+
+// A new calibration (Validate tab) changes how every plane flies.
+onModelChange(() => { if (tab === 'fly') run(); });
 
 syncControls();
 setTab(tab);

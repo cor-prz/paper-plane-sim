@@ -4,7 +4,7 @@
  * Every throw runs in the worker pool; results are cached, so revisiting a test is instant.
  */
 import { DesignSpec, PlaneSpec, planeKey } from '../designs/planeSpec';
-import { FlightSummary, PlaneStats, Task, TaskResult } from '../sim/tasks';
+import { FlightSummary, PlaneStats, Task, TaskResult, taskKey } from '../sim/tasks';
 import {
   COMPARE_DT, MAP_ANGLES, MAP_SPEEDS, METRICS, Metric, SITUATIONS, SITUATION_GUST_THROWS, SWEEPS, SweepKey, ThrowSettings,
   flightSetup, gustThrows, mapThrows, situationThrows, spread, sweepThrows,
@@ -12,6 +12,7 @@ import {
 import { AppState, dartOf } from './state';
 import { SimPool } from './simPool';
 import { Axis, SERIES_COLORS, barChart, fmt, heatmap, lineChart, stripChart } from './charts';
+import { activeAero, modelNote } from './paperModel';
 
 type Scenario = 'situations' | 'sweep' | 'gusty' | 'map';
 
@@ -30,28 +31,25 @@ interface Settings {
 interface Entry { id: string; name: string; detail: string; color: string; spec: PlaneSpec }
 
 const STORE = 'paper-plane-compare-v1';
+
+/** The planes saved in the Compare tab (read by the Validate tab too). */
+export function savedPlanes(): SavedPlane[] {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE) ?? '{}');
+    return Array.isArray(s.saved) ? s.saved : [];
+  } catch {
+    return [];
+  }
+}
 const MAX_SELECTED = 4;
 const MAX_SAVED = 6;
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
-/** Short, stable key for a task (53-bit string hash). */
-function taskKey(task: Task): string {
-  const str = JSON.stringify(task);
-  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
-  for (let i = 0; i < str.length; i++) {
-    const ch = str.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
-}
+/** A throw with the paper model in use (published, or calibrated in the Validate tab). */
+const throwTask = (plane: PlaneSpec, t: ThrowSettings, dt = COMPARE_DT): Task => ({ kind: 'throw', plane, aero: activeAero(), ...flightSetup(t), dt });
 
-const throwTask = (plane: PlaneSpec, t: ThrowSettings, dt = COMPARE_DT): Task => ({ kind: 'throw', plane, ...flightSetup(t), dt });
-
-function describeSpec(spec: PlaneSpec): string {
+export function describeSpec(spec: PlaneSpec): string {
   const clip = spec.noseClip ? ', nose clip' : '';
   if (spec.kind === 'dart') return `${spec.dart.dihedralDeg}° wings, ${spec.dart.elevatorDeg}° elevator${clip}`;
   const folds = spec.design.steps.filter((s) => s.kind === 'fold').length;
@@ -250,7 +248,7 @@ export function createCompareTab(opts: {
   }
 
   const statTasks = (planes: Entry[], base: ThrowSettings): Task[] =>
-    planes.flatMap((p) => [{ kind: 'analyze', plane: p.spec } as Task, throwTask(p.spec, base, 1e-3)]);
+    planes.flatMap((p) => [{ kind: 'analyze', plane: p.spec, aero: activeAero() } as Task, throwTask(p.spec, base, 1e-3)]);
 
   let runId = 0;
   function run() {
@@ -444,7 +442,7 @@ export function createCompareTab(opts: {
     const tb = t.createTBody();
     const notes: string[] = [];
     for (const p of planes) {
-      const s = get<PlaneStats>({ kind: 'analyze', plane: p.spec });
+      const s = get<PlaneStats>({ kind: 'analyze', plane: p.spec, aero: activeAero() });
       const f = get<FlightSummary>(throwTask(p.spec, base, 1e-3));
       const row = tb.insertRow();
       const name = row.insertCell();
@@ -469,6 +467,13 @@ export function createCompareTab(opts: {
       for (const c of cells) { const td = row.insertCell(); td.textContent = c; td.className = 'num'; }
     }
     box.replaceChildren(t);
+    const model = modelNote();
+    if (model) {
+      const p = document.createElement('p');
+      p.className = 'note';
+      p.textContent = `Flown with the ${model} (Validate tab).`;
+      box.append(p);
+    }
     for (const [i, n] of notes.entries()) {
       const p = document.createElement('p');
       p.className = 'note';

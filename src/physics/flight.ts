@@ -39,9 +39,12 @@ export interface SimOptions {
   maxTime: number;
   /** Seconds between recorded samples. */
   sampleInterval: number;
+  /** Stop at the ground. Without it the flight runs to maxTime through the floor (smooth in every
+   *  parameter, for fitting a model to a measured track). */
+  ground: boolean;
 }
 
-export const DEFAULT_SIM: SimOptions = { dt: 1e-3, maxTime: 30, sampleInterval: 0.01 };
+export const DEFAULT_SIM: SimOptions = { dt: 1e-3, maxTime: 30, sampleInterval: 0.01, ground: true };
 
 export interface Sample {
   t: number;
@@ -211,7 +214,7 @@ export function simulate(plane: PlaneModel, launch: Launch, env: Environment, op
     const va = airAt.v;
     const vb = mat3TransposeMulVec(R, [y[3] - va[0], y[4] - va[1], y[5] - va[2]]);
     maxAlpha = Math.max(maxAlpha, Math.abs(deg(Math.atan2(-vb[1], vb[0]))));
-    if (lowestPoint(y) <= 0) {
+    if (o.ground && lowestPoint(y) <= 0) {
       landed = true;
       break;
     }

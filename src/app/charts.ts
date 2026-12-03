@@ -440,3 +440,166 @@ export function heatmap(host: HTMLElement, o: {
   el('circle', { cx: fx, cy: ly + 5, r: 3, fill: 'none', stroke: INK, 'stroke-width': 1.5 }, svg);
   text(svg, fx + 8, ly + 10, 'flipped over', { fill: INK2 });
 }
+
+// ------------------------------------------------------------------ flight path (Validate tab)
+
+export interface PathSeries {
+  id: string;
+  name: string;
+  color: string;
+  t: number[];
+  x: number[];
+  h: number[];
+}
+
+/** Value of a time series at time t (linear), or undefined outside it. */
+function atTime(s: { t: number[]; x: number[]; h: number[] }, t: number): [number, number] | undefined {
+  const n = s.t.length;
+  if (!n || t < s.t[0] - 1e-9 || t > s.t[n - 1] + 1e-9) return undefined;
+  let i = 0;
+  while (i < n - 2 && s.t[i + 1] < t) i++;
+  const a = s.t[i], b = s.t[Math.min(i + 1, n - 1)];
+  const u = b > a ? Math.max(0, Math.min(1, (t - a) / (b - a))) : 0;
+  return [s.x[i] + (s.x[Math.min(i + 1, n - 1)] - s.x[i]) * u, s.h[i] + (s.h[Math.min(i + 1, n - 1)] - s.h[i]) * u];
+}
+
+/**
+ * Height against distance at true proportions: measured points as dots, model flights as lines.
+ * `startUntil`: the measured points before this time were used to measure the throw (shaded).
+ */
+export function pathChart(host: HTMLElement, o: { measured: { t: number[]; x: number[]; h: number[] }; models: PathSeries[]; startUntil?: number; label: string }) {
+  const width0 = Math.max(320, host.clientWidth);
+  const m = { l: 48, r: 16, t: 26, b: 46 };
+  const all = [o.measured, ...o.models];
+  const xs = all.flatMap((s) => s.x), hs = all.flatMap((s) => s.h);
+  const xMin = Math.min(0, ...xs), xMax = Math.max(1, ...xs);
+  const hMax = Math.max(0.5, ...hs);
+  const xt = niceTicks(xMin, xMax, Math.max(3, Math.floor((width0 - m.l - m.r) / 70)));
+  const k = (width0 - m.l - m.r) / (xt[xt.length - 1] - xt[0]); // px per metre, same on both axes
+  let yt = niceTicks(0, hMax * 1.05, 4);
+  let H = m.t + m.b + k * (yt[yt.length - 1] - yt[0]);
+  if (H < 240) { // too flat to read: give height more room (the axes stay labelled)
+    yt = niceTicks(0, hMax * 1.05, 4);
+    H = 240;
+  }
+  const { svg, width, tip } = frame(host, Math.min(H, 520));
+  const Hh = Math.min(H, 520);
+  svg.setAttribute('aria-label', o.label);
+  const sx = (v: number) => m.l + ((v - xt[0]) / (xt[xt.length - 1] - xt[0])) * (width - m.l - m.r);
+  const sy = (v: number) => Hh - m.b - ((v - yt[0]) / (yt[yt.length - 1] - yt[0])) * (Hh - m.t - m.b);
+  const yd = stepDigits(yt), xd = stepDigits(xt);
+  for (const v of yt) {
+    el('line', { x1: m.l, x2: width - m.r, y1: sy(v), y2: sy(v), stroke: v === 0 ? AXIS : GRID }, svg);
+    text(svg, m.l - 8, sy(v) + 4, fmt(v, { digits: yd }), { 'text-anchor': 'end', class: 'num' });
+  }
+  for (const v of xt) {
+    el('line', { x1: sx(v), x2: sx(v), y1: Hh - m.b, y2: Hh - m.b + 4, stroke: AXIS }, svg);
+    text(svg, sx(v), Hh - m.b + 18, fmt(v, { digits: xd }), { 'text-anchor': 'middle', class: 'num' });
+  }
+  text(svg, 4, 14, 'Height (m)');
+  text(svg, (m.l + width - m.r) / 2, Hh - 8, 'Distance from the release (m)', { 'text-anchor': 'middle' });
+
+  const meas = o.measured;
+  if (o.startUntil !== undefined && meas.t.length) {
+    const end = atTime(meas, Math.min(o.startUntil, meas.t[meas.t.length - 1]));
+    if (end) {
+      el('rect', { x: sx(Math.min(0, end[0])), y: m.t, width: Math.abs(sx(end[0]) - sx(0)), height: Hh - m.t - m.b, fill: '#f1f1f1' }, svg);
+      text(svg, sx(0) + 4, m.t + 12, 'throw measured here', { 'font-size': 11 });
+    }
+  }
+  for (const s of o.models) {
+    const d = s.x.map((x, i) => `${i ? 'L' : 'M'}${sx(x).toFixed(1)},${sy(s.h[i]).toFixed(1)}`).join('');
+    el('path', { d, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+    const n = s.x.length - 1;
+    if (n >= 0) el('circle', { cx: sx(s.x[n]), cy: sy(s.h[n]), r: 4, fill: s.color, stroke: SURFACE, 'stroke-width': 2 }, svg);
+  }
+  const dots = meas.x.map((x, i) => ({ X: sx(x), Y: sy(meas.h[i]), i }));
+  for (const p of dots) el('circle', { cx: p.X, cy: p.Y, r: 3, fill: INK, stroke: SURFACE, 'stroke-width': 1 }, svg);
+
+  // Hover: the nearest measured point, and where each model was at that moment.
+  const ring = el('circle', { r: 6, fill: 'none', stroke: INK, 'stroke-width': 1.5, opacity: 0, 'pointer-events': 'none' }, svg);
+  const ghosts = el('g', { 'pointer-events': 'none' }, svg);
+  let idx = -1;
+  const show = (i: number) => {
+    if (!dots.length) return;
+    idx = Math.max(0, Math.min(dots.length - 1, i));
+    const p = dots[idx];
+    ring.setAttribute('cx', String(p.X));
+    ring.setAttribute('cy', String(p.Y));
+    ring.setAttribute('opacity', '1');
+    ghosts.replaceChildren();
+    const t = meas.t[idx];
+    const rows: TipRow[] = [{ value: `${fmt(meas.x[idx], { digits: 2 })} m, ${fmt(meas.h[idx], { digits: 2 })} m up`, name: 'video' }];
+    for (const s of o.models) {
+      const q = atTime(s, t);
+      if (!q) { rows.push({ color: s.color, value: 'landed', name: s.name }); continue; }
+      el('circle', { cx: sx(q[0]), cy: sy(q[1]), r: 4.5, fill: s.color, stroke: SURFACE, 'stroke-width': 2 }, ghosts);
+      const miss = Math.hypot(q[0] - meas.x[idx], q[1] - meas.h[idx]);
+      rows.push({ color: s.color, value: `${fmt(q[0], { digits: 2 })} m, ${fmt(q[1], { digits: 2 })} m up`, name: s.name, note: `${Math.round(miss * 100)} cm away` });
+    }
+    tip.show(p.X, p.Y, `${fmt(t, { digits: 2 })} s after release`, rows);
+  };
+  const hit = el('rect', { x: m.l, y: m.t, width: width - m.l - m.r, height: Hh - m.t - m.b, fill: 'transparent' }, svg);
+  hit.addEventListener('pointermove', (e) => {
+    const [px, py] = localXY(host, e);
+    let best = 0;
+    dots.forEach((p, i) => { if (Math.hypot(p.X - px, p.Y - py) < Math.hypot(dots[best].X - px, dots[best].Y - py)) best = i; });
+    show(best);
+  });
+  const clear = () => { ring.setAttribute('opacity', '0'); ghosts.replaceChildren(); tip.hide(); };
+  hit.addEventListener('pointerleave', clear);
+  svg.setAttribute('tabindex', '0');
+  svg.addEventListener('focus', () => show(idx < 0 ? 0 : idx));
+  svg.addEventListener('blur', clear);
+  svg.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') { e.preventDefault(); show(idx + 1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); show(idx - 1); }
+  });
+}
+
+// ------------------------------------------------------------------ before / after per row
+
+export interface DumbbellRow {
+  label: string;
+  detail?: string;
+  /** One value per series (undefined = not available). */
+  values: (number | undefined)[];
+}
+
+/** Each row's value for every series on one line, joined, with zero marked: model error before and after. */
+export function dumbbellChart(host: HTMLElement, o: { rows: DumbbellRow[]; series: { name: string; color: string }[]; axis: Axis; label: string }) {
+  const narrow = host.clientWidth < 560;
+  const rowH = narrow ? 44 : 30;
+  const m = { l: narrow ? 8 : 170, r: 16, t: 8, b: 46 };
+  const H = m.t + m.b + o.rows.length * rowH;
+  const { svg, width, tip } = frame(host, H);
+  svg.setAttribute('aria-label', o.label);
+  const vals = o.rows.flatMap((r) => r.values.filter((v): v is number => v !== undefined));
+  const lim = Math.max(0.1, ...vals.map(Math.abs)) * 1.08;
+  const xt = niceTicks(-lim, lim, narrow ? 4 : 6);
+  const sx = (v: number) => m.l + ((v - xt[0]) / (xt[xt.length - 1] - xt[0])) * (width - m.l - m.r);
+  const xd = stepDigits(xt);
+  for (const v of xt) {
+    el('line', { x1: sx(v), x2: sx(v), y1: m.t, y2: H - m.b, stroke: Math.abs(v) < 1e-9 ? '#9c9c9c' : GRID, 'stroke-width': Math.abs(v) < 1e-9 ? 1.5 : 1 }, svg);
+    text(svg, sx(v), H - m.b + 18, fmt(v, { digits: xd, signed: true }), { 'text-anchor': 'middle', class: 'num' });
+  }
+  text(svg, (m.l + width - m.r) / 2, H - 8, `${o.axis.label} (${o.axis.unit})`, { 'text-anchor': 'middle' });
+  o.rows.forEach((r, ri) => {
+    const cy = m.t + ri * rowH + (narrow ? rowH - 12 : rowH / 2);
+    text(svg, 0, narrow ? cy - 14 : cy + 4, r.label, { fill: INK, 'font-size': 12 });
+    const pts = r.values.map((v, i) => (v === undefined ? undefined : { x: sx(v), i })).filter((p): p is { x: number; i: number } => !!p);
+    if (pts.length > 1) {
+      const xs = pts.map((p) => p.x);
+      el('line', { x1: Math.min(...xs), x2: Math.max(...xs), y1: cy, y2: cy, stroke: '#c2c2c2', 'stroke-width': 2 }, svg);
+    }
+    for (const p of pts) el('circle', { cx: p.x, cy, r: 5, fill: o.series[p.i].color, stroke: SURFACE, 'stroke-width': 2 }, svg);
+    const hit = el('rect', { x: 0, y: cy - rowH / 2, width, height: rowH, fill: 'transparent' }, svg);
+    hit.addEventListener('pointermove', (e) => {
+      const [px, py] = localXY(host, e);
+      tip.show(px, py, r.detail ? `${r.label}: ${r.detail}` : r.label, r.values.map((v, i) => ({
+        color: o.series[i].color, value: v === undefined ? '—' : fmtU(v, { ...o.axis, signed: true }), name: o.series[i].name,
+      })));
+    });
+    hit.addEventListener('pointerleave', () => tip.hide());
+  });
+}

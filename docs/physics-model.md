@@ -73,15 +73,23 @@ into spanwise strips that follow the exact paper outline, then into chordwise pa
   - Slender delta, AR 0.5: within 5 % of slender-wing theory (πAR/2).
   - Halving the panel size changes results by less than 2 %.
 
-**Paper-specific corrections** (`forces.ts`): Unvalidated. Sources are given; each correction needs
-calibrating against real throws.
+**Paper-specific corrections** (`forces.ts`): Unvalidated. Sources are given. Each correction can
+be calibrated against real throws in the Validate tab (section 9); the published values below are
+the defaults.
 
 | Effect | Model | Source | Parameter |
 |---|---|---|---|
 | No leading-edge suction (sharp paper edges, flow separates) | Force kept normal to each plate | Thin flat-plate behaviour at Re ~ 10⁴–10⁵ (Pelletier & Mueller 2000; Torres & Mueller 2004) | — |
 | Leading-edge vortex lift | Lost suction rotated to the normal (suction analogy) | Polhamus 1966 (NASA TN D-3767); Lamar 1974 | faded in between 30° and 60° leading-edge sweep |
 | Stall | Per strip, blend to flat-plate C_N = C_N90 sin α | Hoerner, *Fluid-Dynamic Drag* | stall 20° ± 4°, C_N90 = 1.17 |
-| Skin friction | Laminar Blasius C_f = 1.328/√Re on both faces | Blasius / Schlichting | — |
+| Skin friction | Laminar Blasius C_f = 1.328/√Re on both faces | Blasius / Schlichting | surface drag factor, 1 |
+| Leading-edge suction | None survives on a sharp edge | as above | edge suction, 0 (0 to 1) |
+
+Calibration factors (published values in brackets): **surface drag** multiplies the skin friction
+(1). It stands in for what smooth laminar friction leaves out: blunt and layered edges, crease
+bumps, flutter. **Vortex lift** multiplies the Polhamus lift (1). **Stall angle** (20°).
+**Edge suction** keeps a share of the leading-edge suction (0). Suction that survives is not
+available to roll up into a vortex, so it reduces the vortex lift by the same share.
 
 **Not modelled yet:** unsteady wake lag (Theodorsen/Wagner), paper flex, drag from blunt edges and
 crease bumps, ground effect, turbulence.
@@ -160,6 +168,40 @@ therefore loses airspeed as the wind weakens (wind gradient): 1.5 m/s of headwin
   difference between planes is not luck of the draw.
 - "Flipped over" means the plane's up axis pointed below the horizon at some point after release:
   a loop, a tumble or a roll past vertical.
+
+## 9. Validation against real throws (`src/validation/`)
+
+The method is described for users in [validation.md](validation.md). In brief:
+
+- **Measurement.** Throws are filmed square on from the side. Two marks on a tape measure on the
+  floor give the scale, the floor line and the level. Time comes from the frame rate (the capture
+  rate for slow motion). The tracked point is the midpoint between the plane's two ends along its
+  long axis, which stays within about 1 cm of a dart's CG. Tested on clips rendered from the
+  model, with a 1.5° camera tilt, pixel noise and VP8 compression: 1.2 cm mean distance from the
+  true CG, 2 cm at most.
+- **Comparison.** Model and video are compared at the same instants, so speed errors count as much
+  as path errors. The model flies through the floor while fitting (no ground stop), which keeps
+  every residual smooth in every parameter.
+- **The throw.** Speed, direction and nose tilt at release are fitted for every throw
+  (Levenberg–Marquardt, finite differences). Nose tilt has a prior of 0 ± 5°. A track hardly
+  constrains it, because the plane swings to trim within about 0.1 s, and a tilt then looks like
+  a slightly different throw direction. The *prediction* of a throw uses only its first 0.3 s.
+- **Calibration.** The corrections and every throw's launch are fitted together. Each correction
+  has a Gaussian prior on its published value (in log space for the surface drag factor).
+  Residuals are weighted as if each throw were tracked at 30 Hz with 2 cm error. The reported
+  uncertainty is the inverse Fisher information. Its data part is scaled by the reduced chi-square
+  (when above 1), so model error widens the ranges rather than hiding.
+- **Tested** (`tests/validation.test.ts`): two throws generated with 1.8× surface drag and tracked
+  with 1 cm noise recover 1.8 ± 0.05. Path error falls to the noise level, and predicted landings
+  fall within 25 cm.
+- **Tested end to end in the browser.** Four videos were rendered from the model with 1.8× surface
+  drag and 0.8× vortex lift: three darts and one with a nose clip, a 1.5° camera tilt, pixel noise
+  and VP8 compression. Auto-tracked, they stayed 1.1 cm from the true CG on average. Calibrating
+  surface drag, vortex lift and stall angle on them took 10 s and gave 1.81× (1.79–1.84), 0.71×
+  (0.63–0.78) and 20.4° (20.0–20.8). Vortex lift lands 1.3 standard deviations below its true
+  value. It is correlated with surface drag (0.84) and picks up the tracking's small offset from
+  the CG. The typical miss falls from 11.3 cm to 0.6 cm. Landings predicted from each throw's first
+  0.3 s go from 0.4–1.3 m too long to within 1 cm.
 
 ## What the model currently predicts (to check against real throws)
 
