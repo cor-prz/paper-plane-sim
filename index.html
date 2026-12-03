@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Paper Plane Simulator</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈</text></svg>" />
+    <link rel="stylesheet" href="/src/app/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="panel">
+        <header>
+          <h1>Paper Plane Simulator</h1>
+          <p class="sub">Classic dart. Every number comes from the folded shape.</p>
+        </header>
+        <section class="group" data-group="plane">
+          <h2>Plane</h2>
+          <div class="ctl">
+            <div class="ctl-head"><label for="paper">Paper</label></div>
+            <select id="paper"></select>
+          </div>
+          <div class="sliders"></div>
+          <label class="check"><input type="checkbox" id="noseClip" /> Paper clip on the nose (0.5 g)</label>
+        </section>
+        <section class="group" data-group="throw">
+          <h2>Throw</h2>
+          <div class="sliders"></div>
+        </section>
+        <section class="group" data-group="air">
+          <h2>Air</h2>
+          <div class="sliders"></div>
+        </section>
+        <footer>
+          <button id="replay" class="primary" title="Enter">Replay throw</button>
+          <button id="reset">Reset all</button>
+        </footer>
+      </aside>
+
+      <main id="stage">
+        <canvas id="view"></canvas>
+
+        <div id="hud-top">
+          <div id="tiles" class="tiles"></div>
+          <div id="verdict" class="verdict"></div>
+          <p id="plane-info" class="plane-info"></p>
+        </div>
+
+        <div id="hud-bottom">
+          <p id="readout" class="readout"></p>
+          <div class="playbar">
+            <button id="play" class="icon" aria-label="Play or pause (space)" title="Play / pause (space)">⏸</button>
+            <input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Flight time" />
+            <span id="clock" class="clock">0.00 / 0.00 s</span>
+            <div class="seg" id="speeds" role="group" aria-label="Playback speed">
+              <button data-speed="0.25">¼×</button><button data-speed="0.5">½×</button><button data-speed="1" class="on">1×</button>
+            </div>
+          </div>
+          <div class="playbar secondary">
+            <div class="seg" id="cams" role="group" aria-label="Camera">
+              <button data-cam="follow" class="on">Follow</button><button data-cam="side">Side</button><button data-cam="plane">Plane</button><button data-cam="free">Free</button>
+            </div>
+            <label class="check inline" title="See the stacked paper layers, the centre of gravity (CG) and the neutral point (NP)">
+              <input type="checkbox" id="xray" /> X-ray
+            </label>
+            <div class="legend" aria-label="Legend">
+              <span><i class="swatch now"></i>This throw</span>
+              <span id="legend-prev" hidden><i class="swatch prev"></i>Previous throw</span>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+    <script type="module" src="/src/app/main.ts"></script>
+  </body>
+</html>

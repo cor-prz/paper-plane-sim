@@ -7,18 +7,13 @@ import { buildPlane } from '../src/physics/plane';
 import { analyzeGlide, GlideAnalysis } from '../src/physics/analysis';
 import { Launch, simulate } from '../src/physics/flight';
 import { Environment, makeEnvironment } from '../src/physics/atmosphere';
+import { describeFlight } from '../src/physics/insights';
 
 const env = makeEnvironment();
 const f = (x: number, d = 1) => (Number.isFinite(x) ? x.toFixed(d) : '—');
 const pad = (s: string, n: number) => s.padEnd(n);
 
-function behaviour(g: GlideAnalysis, r: ReturnType<typeof simulate>): string {
-  if (!g.trimmed) return g.note ?? 'no steady glide';
-  if (g.glideAngleDeg > 40) return 'dives: trims at almost zero lift';
-  if (r.wentInverted) return 'loops / tumbles';
-  if (Math.abs(r.drift) > 0.5) return `veers ${r.drift > 0 ? 'right' : 'left'} ${f(Math.abs(r.drift))} m`;
-  return 'steady';
-}
+const behaviour = (g: GlideAnalysis, r: ReturnType<typeof simulate>): string => describeFlight(g, r).title.toLowerCase();
 
 const NORMAL: Launch = { speed: 6, angleDeg: 5, height: 1.8 };
 
